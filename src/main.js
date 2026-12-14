@@ -46,7 +46,7 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
   $app.innerHTML = `
     <main class="entrar">
       <img src="./icon.svg" alt="" width="64" height="64" />
-      <h1>Ponto</h1>
+      <h1>ObraFácil</h1>
       ${MODO_DEMO ? '<p class="demo">Modo demonstração: os dados ficam só neste dispositivo e não é pedida palavra-passe.</p>' : ''}
       <form id="f">
         ${criar ? '<label>Nome<input name="nome" required autocomplete="name" /></label>' : ''}

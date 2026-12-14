@@ -26,7 +26,7 @@ export function nomeFicheiro(obra, trabalhador, de, ate) {
  * @param {{obra: string, trabalhador: string, de: string, ate: string, registos: object[], app?: string}} o
  *   de/ate no formato AAAA-MM-DD; registos só desta obra e deste trabalhador.
  */
-export function gerarPdf({ obra, trabalhador, de, ate, registos, app = 'Ponto' }) {
+export function gerarPdf({ obra, trabalhador, de, ate, registos, app = 'ObraFácil' }) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const L = 40, R = doc.internal.pageSize.getWidth() - 40, W = R - L;
   const FUNDO = doc.internal.pageSize.getHeight() - 60;

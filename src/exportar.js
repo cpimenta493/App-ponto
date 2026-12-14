@@ -14,14 +14,14 @@ export async function descarregar(ficheiros) {
   if (NATIVO) {
     try {
       for (const f of ficheiros) {
-        await Filesystem.writeFile({ path: `Ponto/${f.nome}`, data: base64(f.doc), directory: Directory.Documents, recursive: true });
+        await Filesystem.writeFile({ path: `ObraFacil/${f.nome}`, data: base64(f.doc), directory: Directory.Documents, recursive: true });
       }
     } catch {
       // Sem acesso à pasta Documentos: abre a partilha para guardar onde quiser (Ficheiros, Drive...).
       await partilhar(ficheiros, 'Folha de ponto');
       return '';
     }
-    return `${ficheiros.length === 1 ? 'PDF guardado' : `${ficheiros.length} PDFs guardados`} em Documentos/Ponto.`;
+    return `${ficheiros.length === 1 ? 'PDF guardado' : `${ficheiros.length} PDFs guardados`} em Documentos/ObraFacil.`;
   }
   for (const f of ficheiros) {
     f.doc.save(f.nome);

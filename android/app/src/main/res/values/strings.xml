@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Ponto</string>
-    <string name="title_activity_main">Ponto</string>
+    <string name="app_name">ObraFácil</string>
+    <string name="title_activity_main">ObraFácil</string>
     <string name="package_name">pt.apptrabalho.ponto</string>
     <string name="custom_url_scheme">pt.apptrabalho.ponto</string>
 </resources>

@@ -63,12 +63,12 @@ jobs:
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk ponto.apk
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk obrafacil.apk
       - uses: actions/upload-artifact@v5
-        with: { name: ponto-apk, path: ponto.apk }
+        with: { name: ponto-apk, path: obrafacil.apk }
       - name: Publicar APK na página de Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Ponto (build ${{ github.run_number }})
-          files: ponto.apk
+          name: ObraFácil (build ${{ github.run_number }})
+          files: obrafacil.apk

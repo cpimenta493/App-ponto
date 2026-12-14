@@ -1,4 +1,4 @@
-# Ponto
+# ObraFácil
 
 App de registo de ponto da equipa: web app (telemóvel e computador) e APK Android, a partir do mesmo código.
 
