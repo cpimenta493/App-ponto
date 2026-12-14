@@ -1,6 +1,6 @@
 import './estilo.css';
 import { api, MODO_DEMO } from './dados.js';
-import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia } from './tempo.js';
+import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre } from './tempo.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -142,7 +142,7 @@ function htmlPonto() {
       </div>
       ${lista}
       <p class="total">Trabalhado na semana: <strong>${duracao(totalSemana)}</strong></p>
-      <button class="btn" id="btnManual">+ Registar dia à mão</button>
+      <button class="btn" id="btnManual">+ Registar dias à mão</button>
     </section>`;
 }
 
@@ -227,9 +227,13 @@ function registarDia(data = chaveDia(new Date())) {
   const h = ultima ? JSON.parse(ultima) : { entrada: '08:00', pausaIni: '12:00', pausaFim: '13:00', saida: '17:00' };
   $dlg.innerHTML = `
     <form id="fd">
-      <h2>Registar dia</h2>
+      <h2>Registar dias</h2>
       <label>Obra<select name="obra">${opcoesObras(localStorage.getItem('ponto.ultimaObra'))}</select></label>
-      <label>Data<input type="date" name="data" required value="${data}" max="${chaveDia(new Date())}" /></label>
+      <div class="horario">
+        <label>De<input type="date" name="data" required value="${data}" max="${chaveDia(new Date())}" /></label>
+        <label>Até (opcional)<input type="date" name="ate" max="${chaveDia(new Date())}" /></label>
+      </div>
+      <label class="check"><input type="checkbox" name="saltarFds" checked /> Saltar sábados e domingos</label>
       <div class="horario">
         <label>Entrada<input type="time" name="entrada" required value="${h.entrada}" /></label>
         <label>Início pausa<input type="time" name="pausaIni" value="${h.pausaIni}" /></label>
@@ -249,9 +253,12 @@ function registarDia(data = chaveDia(new Date())) {
   const ler = () => Object.fromEntries(new FormData(form));
   const atualizarTotal = () => {
     try {
-      const pares = montarDia(ler());
-      const min = pares.reduce((s, p) => s + (p.saida - p.entrada) / 60000, 0);
-      document.getElementById('totalDlg').textContent = `Total do dia: ${duracao(Math.round(min))}`;
+      const f = ler();
+      const pares = montarDia(f);
+      const min = Math.round(pares.reduce((s, p) => s + (p.saida - p.entrada) / 60000, 0));
+      const n = diasEntre(f.data, f.ate, !!f.saltarFds).length;
+      document.getElementById('totalDlg').textContent = n > 1
+        ? `${n} dias × ${duracao(min)} = ${duracao(min * n)}` : `Total do dia: ${duracao(min)}`;
     } catch { document.getElementById('totalDlg').textContent = ''; }
   };
   form.oninput = atualizarTotal; atualizarTotal();
@@ -261,12 +268,19 @@ function registarDia(data = chaveDia(new Date())) {
     const f = ler();
     try {
       if (!f.obra) throw new Error('Crie primeiro uma obra no separador Obras.');
-      const pares = montarDia(f);
-      if (pares.at(-1).saida > new Date()) throw new Error('A saída não pode ser no futuro.');
-      const ini = new Date(`${f.data}T00:00`), fim = new Date(ini); fim.setDate(fim.getDate() + 1);
+      const dias = diasEntre(f.data, f.ate, !!f.saltarFds);
+      if (!dias.length) throw new Error('Não há dias úteis nesse intervalo.');
+      const porDiaPares = dias.map((d) => montarDia({ ...f, data: d }));
+      if (porDiaPares.at(-1).at(-1).saida > new Date()) throw new Error('A saída não pode ser no futuro.');
+      const ini = new Date(`${dias[0]}T00:00`), fim = new Date(`${dias.at(-1)}T00:00`); fim.setDate(fim.getDate() + 1);
       const existentes = await api.registos(estado.user.id, ini, fim);
-      if (sobrepoe(pares, existentes)) throw new Error('Já existem registos neste dia que se sobrepõem a estas horas.');
-      await api.criarRegistos(pares.map((p) => ({ ...p, trabalhador_id: estado.user.id, obra_id: f.obra })));
+      const livres = porDiaPares.filter((p) => !sobrepoe(p, existentes));
+      const ocupados = porDiaPares.length - livres.length;
+      if (!livres.length) {
+        throw new Error(dias.length > 1 ? 'Todos esses dias já têm registos a estas horas.' : 'Já existem registos neste dia que se sobrepõem a estas horas.');
+      }
+      if (ocupados && !confirm(`${ocupados} dia(s) já têm registos a estas horas e vão ser saltados. Registar os outros ${livres.length}?`)) return;
+      await api.criarRegistos(livres.flat().map((p) => ({ ...p, trabalhador_id: estado.user.id, obra_id: f.obra })));
       localStorage.setItem('ponto.ultimaObra', f.obra);
       localStorage.setItem('ponto.horario', JSON.stringify({ entrada: f.entrada, pausaIni: f.pausaIni, pausaFim: f.pausaFim, saida: f.saida }));
       $dlg.close();

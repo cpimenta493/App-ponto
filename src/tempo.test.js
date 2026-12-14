@@ -46,3 +46,11 @@ test('grelha do mês começa à segunda', () => {
   assert.equal(m.grelha.getDay(), 1);
   assert.equal(m.grelha.getDate(), 30); // 30 nov. 2026
 });
+
+import { diasEntre } from './tempo.js';
+test('vários dias', () => {
+  assert.deepEqual(diasEntre('2026-12-04', '2026-12-08'), ['2026-12-04', '2026-12-07', '2026-12-08']);
+  assert.equal(diasEntre('2026-12-04', '2026-12-08', false).length, 5);
+  assert.deepEqual(diasEntre('2026-12-05', ''), ['2026-12-05']);
+  assert.throws(() => diasEntre('2026-12-08', '2026-12-04'));
+});

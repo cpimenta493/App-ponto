@@ -93,3 +93,19 @@ export function mes(ref = new Date()) {
   grelha.setDate(grelha.getDate() - ((grelha.getDay() + 6) % 7));
   return { ini, fim, grelha };
 }
+
+/** Lista de dias "AAAA-MM-DD" entre duas datas (inclusive), opcionalmente sem sábados e domingos. */
+export function diasEntre(de, ate, saltarFds = true) {
+  if (!ate || ate === de) return [de]; // um só dia conta sempre, mesmo ao fim de semana
+  if (ate < de) throw new Error('A data final tem de ser depois da inicial.');
+  const dias = [];
+  const d = new Date(`${de}T12:00Z`);
+  const fim = new Date(`${ate}T12:00Z`);
+  while (d <= fim) {
+    const sem = d.getUTCDay();
+    if (!(saltarFds && (sem === 0 || sem === 6))) dias.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (dias.length > 62) throw new Error('No máximo 2 meses de cada vez.');
+  }
+  return dias;
+}
