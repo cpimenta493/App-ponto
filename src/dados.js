@@ -68,6 +68,39 @@ function supabaseApi() {
     async novoMovimento(m) { const { error } = await sb.from('movimentos_material').insert(m); erro(error); },
     async editarMovimento(id, campos) { const { error } = await sb.from('movimentos_material').update(campos).eq('id', id); erro(error); },
     async apagarMovimento(id) { const { error } = await sb.from('movimentos_material').delete().eq('id', id); erro(error); },
+    // ---- Fases de obra e fotos (partilhado) ----
+    async fases(obraId) {
+      const { data, error } = await sb.from('fases').select('*').eq('obra_id', obraId).order('ordem').order('criado_em');
+      erro(error); return data;
+    },
+    async novasFases(lista) { const { error } = await sb.from('fases').insert(lista); erro(error); },
+    async editarFase(id, campos) { const { error } = await sb.from('fases').update(campos).eq('id', id); erro(error); },
+    async apagarFase(id) {
+      const { data: fotos } = await sb.from('fotos_fase').select('caminho').eq('fase_id', id);
+      if (fotos?.length) await sb.storage.from('fotos').remove(fotos.map((f) => f.caminho));
+      const { error } = await sb.from('fases').delete().eq('id', id); erro(error);
+    },
+    async fotos(obraId) {
+      const { data, error } = await sb.from('fotos_fase').select('*').eq('obra_id', obraId).order('criado_em', { ascending: false });
+      erro(error); return data;
+    },
+    async enviarFoto(fase, blob, legenda) {
+      const caminho = `${fase.obra_id}/${fase.id}/${crypto.randomUUID()}.jpg`;
+      const up = await sb.storage.from('fotos').upload(caminho, blob, { contentType: 'image/jpeg' });
+      erro(up.error);
+      const { error } = await sb.from('fotos_fase').insert({ fase_id: fase.id, obra_id: fase.obra_id, caminho, legenda: legenda || null });
+      erro(error);
+    },
+    async urlsFotos(fotos) {
+      if (!fotos.length) return {};
+      const { data, error } = await sb.storage.from('fotos').createSignedUrls(fotos.map((f) => f.caminho), 3600);
+      erro(error);
+      return Object.fromEntries(data.map((d, i) => [fotos[i].id, d.signedUrl]));
+    },
+    async apagarFoto(foto) {
+      await sb.storage.from('fotos').remove([foto.caminho]);
+      const { error } = await sb.from('fotos_fase').delete().eq('id', foto.id); erro(error);
+    },
     async renomearObra(id, nome) {
       const { error } = await sb.from('obras').update({ nome }).eq('id', id); erro(error);
     },
@@ -178,6 +211,27 @@ function demoApi() {
       gravar('movimentos', ler('movimentos', []).map((m) => (m.id === mid ? { ...m, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : m)));
     },
     async apagarMovimento(mid) { gravar('movimentos', ler('movimentos', []).filter((m) => m.id !== mid)); },
+    async fases(obraId) { return ler('fases', []).filter((f) => f.obra_id === obraId).sort((a, b) => a.ordem - b.ordem); },
+    async novasFases(lista) {
+      const quem = ler('sessao', {}).id;
+      gravar('fases', [...ler('fases', []), ...lista.map((f) => ({ id: id(), estado: 'por_iniciar', percentagem: 0, criado_por: quem, criado_em: new Date().toISOString(), ...f }))]);
+    },
+    async editarFase(fid, campos) {
+      const quem = ler('sessao', {}).id;
+      gravar('fases', ler('fases', []).map((f) => (f.id === fid ? { ...f, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : f)));
+    },
+    async apagarFase(fid) {
+      gravar('fases', ler('fases', []).filter((f) => f.id !== fid));
+      gravar('fotos', ler('fotos', []).filter((f) => f.fase_id !== fid));
+    },
+    async fotos(obraId) { return ler('fotos', []).filter((f) => f.obra_id === obraId); },
+    async enviarFoto(fase, blob, legenda) {
+      const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      const foto = { id: id(), fase_id: fase.id, obra_id: fase.obra_id, caminho: url, legenda: legenda || null, criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString() };
+      try { gravar('fotos', [foto, ...ler('fotos', [])]); } catch { throw new Error('Sem espaço no modo demonstração para mais fotos.'); }
+    },
+    async urlsFotos(fotos) { return Object.fromEntries(fotos.map((f) => [f.id, f.caminho])); },
+    async apagarFoto(foto) { gravar('fotos', ler('fotos', []).filter((f) => f.id !== foto.id)); },
     async renomearObra(oid, nome) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, nome } : o))); },
     async arquivarObra(oid) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ativa: false } : o))); },
     async aberto(userId) { return ler('registos', []).find((r) => r.trabalhador_id === userId && !r.saida) ?? null; },

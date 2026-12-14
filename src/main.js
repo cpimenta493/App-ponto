@@ -1,6 +1,7 @@
 import './estilo.css';
 import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
+import { comprimir } from './imagem.js';
 import { api, MODO_DEMO } from './dados.js';
 import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre } from './tempo.js';
 
@@ -53,8 +54,10 @@ async function recarregar() {
   }
   // Material da obra aberta (dados partilhados)
   if (estado.obraSel) {
-    const [materiais, movimentos] = await Promise.all([api.materiais(estado.obraSel), api.movimentos(estado.obraSel)]);
-    estado.mat = { materiais, movimentos };
+    const [materiais, movimentos, fases, fotos] = await Promise.all([
+      api.materiais(estado.obraSel), api.movimentos(estado.obraSel), api.fases(estado.obraSel), api.fotos(estado.obraSel),
+    ]);
+    estado.mat = { materiais, movimentos, fases, fotos };
   }
   desenhar();
 }
@@ -816,6 +819,182 @@ function ligarListaObras() {
   };
 }
 
+// ---------- Fases de obra (partilhado: todos veem e editam) ----------
+const ESTADOS = {
+  por_iniciar: { rot: 'Por iniciar', ic: '○' },
+  em_curso: { rot: 'Em curso', ic: '●' },
+  concluida: { rot: 'Concluída', ic: '✓' },
+};
+const FASES_HABITUAIS = ['Estaleiro', 'Demolições e movimento de terras', 'Fundações', 'Estrutura', 'Alvenarias',
+  'Cobertura', 'Redes de águas e esgotos', 'Instalações elétricas', 'Caixilharia', 'Rebocos e isolamentos',
+  'Pavimentos e revestimentos', 'Pinturas', 'Acabamentos', 'Limpeza e entrega'];
+const dataCurtaPt = (k) => (k ? k.split('-').reverse().join('/') : '');
+function atrasada(f) {
+  return f.estado !== 'concluida' && f.fim_previsto && f.fim_previsto < chaveDia(new Date());
+}
+function htmlFases(o) {
+  if (!estado.mat) return '';
+  const { fases, fotos } = estado.mat;
+  const geral = fases.length ? Math.round(fases.reduce((s, f) => s + f.percentagem, 0) / fases.length) : 0;
+  const nAtraso = fases.filter(atrasada).length;
+  const nConc = fases.filter((f) => f.estado === 'concluida').length;
+  const linhas = fases.map((f) => {
+    const nf = fotos.filter((x) => x.fase_id === f.id).length;
+    const e = ESTADOS[f.estado];
+    return `
+      <button class="fase" data-fase="${f.id}">
+        <span class="fase-cab"><strong>${esc(f.nome)}</strong><span class="estado-fase ${f.estado}">${e.ic} ${e.rot}</span></span>
+        <span class="bo-trilho"><span class="bo-fill" style="display:block;min-width:0;width:${f.percentagem}%;background:#257de0"></span></span>
+        <span class="fase-info"><span>${f.percentagem}%</span>
+          ${f.fim_previsto ? `<span>Fim previsto ${dataCurtaPt(f.fim_previsto)}</span>` : ''}
+          ${atrasada(f) ? '<span class="atraso">⚠ Atrasada</span>' : ''}
+          ${nf ? `<span>📷 ${nf}</span>` : ''}</span>
+      </button>`;
+  }).join('');
+  return `
+    <details class="cartao expansivel">
+      <summary><h2>Fases de obra</h2><span class="resumo-exp">${fases.length ? `${geral}%` : ''}</span></summary>
+      ${fases.length ? `
+        <div class="geral">
+          <div class="bo-trilho grande"><div class="bo-fill" style="width:${geral}%;background:#257de0"></div></div>
+          <p class="ajuda">${nConc} de ${fases.length} fases concluídas${nAtraso ? ` · <span class="atraso">⚠ ${nAtraso} atrasada(s)</span>` : ''}</p>
+        </div>${linhas}` : `
+        <p class="vazio">Ainda não há fases nesta obra.</p>
+        <button class="btn" id="faseHabituais">Usar as fases habituais (${FASES_HABITUAIS.length})</button>`}
+      <button class="btn primario" id="faseNova">+ Fase</button>
+      <p class="ajuda">Fases partilhadas: todos veem e podem editar.</p>
+    </details>`;
+}
+function ligarFases(o) {
+  const nova = document.getElementById('faseNova');
+  if (!nova) return;
+  const proxOrdem = () => Math.max(0, ...estado.mat.fases.map((f) => f.ordem)) + 1;
+  nova.onclick = () => {
+    const nome = prompt('Nome da nova fase:');
+    if (nome && nome.trim()) acao(() => api.novasFases([{ obra_id: o.id, nome: nome.trim(), ordem: proxOrdem() }]));
+  };
+  const hab = document.getElementById('faseHabituais');
+  if (hab) hab.onclick = () => acao(() => api.novasFases(FASES_HABITUAIS.map((nome, i) => ({ obra_id: o.id, nome, ordem: i + 1 }))));
+  $app.querySelectorAll('[data-fase]').forEach((b) => {
+    b.onclick = () => dialogoFase(o, estado.mat.fases.find((f) => f.id === b.dataset.fase));
+  });
+}
+async function dialogoFase(o, f) {
+  const fotos = estado.mat.fotos.filter((x) => x.fase_id === f.id);
+  const lista = estado.mat.fases;
+  const idx = lista.findIndex((x) => x.id === f.id);
+  $dlg.innerHTML = `
+    <form id="ff">
+      <h2>${esc(f.nome)}</h2>
+      <label>Estado<select name="estado">${Object.entries(ESTADOS).map(([k, e]) => `<option value="${k}" ${k === f.estado ? 'selected' : ''}>${e.ic} ${e.rot}</option>`).join('')}</select></label>
+      <label>Concluído: <strong id="pctVal">${f.percentagem}%</strong><input type="range" name="percentagem" min="0" max="100" step="5" value="${f.percentagem}" /></label>
+      <div class="horario">
+        <label>Início previsto<input type="date" name="inicio_previsto" value="${f.inicio_previsto ?? ''}" /></label>
+        <label>Fim previsto<input type="date" name="fim_previsto" value="${f.fim_previsto ?? ''}" /></label>
+        <label>Início real<input type="date" name="inicio_real" value="${f.inicio_real ?? ''}" /></label>
+        <label>Fim real<input type="date" name="fim_real" value="${f.fim_real ?? ''}" /></label>
+      </div>
+      <label>Notas<textarea name="notas" rows="2">${esc(f.notas ?? '')}</textarea></label>
+      <div>
+        <p class="rotulo">Fotos (${fotos.length})</p>
+        <div class="fotos" id="fotosFase">${fotos.map((x) => `<button type="button" class="foto" data-foto="${x.id}"><span class="foto-load"></span></button>`).join('')}</div>
+        <label class="btn btn-foto">📷 Adicionar fotos<input type="file" accept="image/*" multiple id="novaFoto" hidden /></label>
+      </div>
+      <p class="ajuda">${f.alterado_por ? `Última alteração: ${esc(nomeTrab(f.alterado_por))}` : `Criada por ${esc(nomeTrab(f.criado_por))}`}</p>
+      <p class="erro" id="erroDlg"></p>
+      <details><summary>Mais opções</summary>
+        <div class="botoes-esq">
+          <button type="button" class="btn pequeno" id="faseSobe" ${idx <= 0 ? 'disabled' : ''}>↑ Subir</button>
+          <button type="button" class="btn pequeno" id="faseDesce" ${idx >= lista.length - 1 ? 'disabled' : ''}>↓ Descer</button>
+          <button type="button" class="btn pequeno" id="faseNome">Mudar nome</button>
+          <button type="button" class="btn pequeno perigo" id="faseApagar">Apagar fase</button>
+        </div>
+      </details>
+      <div class="botoes"><button type="button" class="btn" id="cancelar">Fechar</button><button class="btn primario">Guardar</button></div>
+    </form>`;
+  $dlg.showModal();
+  const form = document.getElementById('ff');
+  const erroEl = document.getElementById('erroDlg');
+  const pct = form.percentagem, est = form.estado;
+  pct.oninput = () => {
+    document.getElementById('pctVal').textContent = `${pct.value}%`;
+    if (pct.value === '100') est.value = 'concluida'; else if (pct.value > 0 && est.value === 'por_iniciar') est.value = 'em_curso';
+  };
+  est.onchange = () => { if (est.value === 'concluida') { pct.value = 100; pct.oninput(); } };
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  // Fotos: links temporários (válidos 1 hora)
+  api.urlsFotos(fotos).then((urls) => {
+    $dlg.querySelectorAll('[data-foto]').forEach((b) => {
+      const url = urls[b.dataset.foto];
+      if (url) b.innerHTML = `<img src="${url}" alt="" loading="lazy" />`;
+      b.onclick = () => verFoto(fotos.find((x) => x.id === b.dataset.foto), url);
+    });
+  }).catch((e) => { erroEl.textContent = e.message; });
+  document.getElementById('novaFoto').onchange = async (ev) => {
+    const ficheiros = [...ev.target.files];
+    if (!ficheiros.length) return;
+    erroEl.classList.add('ok'); erroEl.textContent = `A enviar ${ficheiros.length} foto(s)…`;
+    try {
+      for (const fich of ficheiros) {
+        const blob = await comprimir(fich, MODO_DEMO ? 800 : 1600, MODO_DEMO ? 0.6 : 0.8);
+        await api.enviarFoto(f, blob);
+      }
+      estado.mat.fotos = await api.fotos(o.id);
+      dialogoFase(o, f);
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
+  const trocar = (d) => acao(async () => {
+    const outra = lista[idx + d];
+    await api.editarFase(f.id, { ordem: outra.ordem });
+    await api.editarFase(outra.id, { ordem: f.ordem === outra.ordem ? f.ordem + d : f.ordem });
+  }).then(() => $dlg.close());
+  document.getElementById('faseSobe').onclick = () => trocar(-1);
+  document.getElementById('faseDesce').onclick = () => trocar(1);
+  document.getElementById('faseNome').onclick = () => {
+    const nome = prompt('Novo nome da fase:', f.nome);
+    if (nome && nome.trim()) { $dlg.close(); acao(() => api.editarFase(f.id, { nome: nome.trim() })); }
+  };
+  document.getElementById('faseApagar').onclick = () => {
+    if (confirm(`Apagar a fase "${f.nome}" e as suas fotos?`)) { $dlg.close(); acao(() => api.apagarFase(f.id)); }
+  };
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    const campos = {
+      estado: d.estado, percentagem: Number(d.percentagem), notas: d.notas.trim() || null,
+      inicio_previsto: d.inicio_previsto || null, fim_previsto: d.fim_previsto || null,
+      inicio_real: d.inicio_real || null, fim_real: d.fim_real || null,
+    };
+    // Preencher datas reais automaticamente quando muda o estado
+    const hoje = chaveDia(new Date());
+    if (campos.estado !== 'por_iniciar' && !campos.inicio_real) campos.inicio_real = hoje;
+    if (campos.estado === 'concluida' && !campos.fim_real) campos.fim_real = hoje;
+    try {
+      if (campos.fim_previsto && campos.inicio_previsto && campos.fim_previsto < campos.inicio_previsto) throw new Error('O fim previsto é antes do início previsto.');
+      await api.editarFase(f.id, campos);
+      $dlg.close(); acao(async () => {});
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
+}
+function verFoto(foto, url) {
+  const v = document.createElement('dialog');
+  v.className = 'ver-foto';
+  v.innerHTML = `<img src="${url}" alt="" /><p>${esc(nomeTrab(foto.criado_por))} · ${dataLonga(foto.criado_em)}</p>
+    <div class="botoes"><button class="btn perigo" id="apagarFoto">Apagar foto</button><button class="btn" id="fecharFoto">Fechar</button></div>`;
+  document.body.appendChild(v);
+  v.showModal();
+  const fechar = () => { v.close(); v.remove(); };
+  v.querySelector('#fecharFoto').onclick = fechar;
+  v.querySelector('#apagarFoto').onclick = async () => {
+    if (!confirm('Apagar esta foto?')) return;
+    await api.apagarFoto(foto);
+    fechar();
+    estado.mat.fotos = estado.mat.fotos.filter((x) => x.id !== foto.id);
+    const o = estado.obras.find((x) => x.id === foto.obra_id);
+    dialogoFase(o, estado.mat.fases.find((x) => x.id === foto.fase_id));
+  };
+}
+
 // ---------- Material da obra (partilhado: todos veem e editam) ----------
 const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 't', 'L', 'saco', 'rolo', 'caixa', 'palete'];
 const fmtQtd = (n) => Number(n).toLocaleString('pt-PT', { maximumFractionDigits: 2 });
@@ -1004,7 +1183,7 @@ function htmlPainelObraTrabalhador(o) {
       </div>
     </details>
     ${htmlMaterial(o)}
-    <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases e progresso desta obra. Em breve.</p></section>`;
+    ${htmlFases(o)}`;
 }
 
 // Painel de uma obra (preparado para receber material e fases de obra)
@@ -1051,13 +1230,14 @@ function htmlPainelObra() {
     </section>
     ${recentes ? `<details class="cartao expansivel"><summary><h2>Registos recentes</h2></summary>${recentes}</details>` : ''}
     ${htmlMaterial(o)}
-    <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases, percentagem concluída, datas e fotos. Em breve.</p></section>`;
+    ${htmlFases(o)}`;
 }
 function ligarPainelObra() {
   const o = estado.obras.find((x) => x.id === estado.obraSel);
   ligarMesObras();
   document.getElementById('obVoltar').onclick = () => { estado.obraSel = null; desenhar(); };
   ligarMaterial(o);
+  ligarFases(o);
   if (!gestor()) {
     // PDF/WhatsApp só com as minhas horas desta obra
     $app.querySelectorAll('[data-meu]').forEach((b) => { b.onclick = () => dialogoPdf(b.dataset.meu, undefined, mes(estado.obraRef), o.id); });
