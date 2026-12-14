@@ -1,4 +1,5 @@
 import './estilo.css';
+import { descarregar, partilhar } from './exportar.js';
 import { api, MODO_DEMO } from './dados.js';
 import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre } from './tempo.js';
 
@@ -143,6 +144,10 @@ function htmlPonto() {
       ${lista}
       <p class="total">Trabalhado na semana: <strong>${duracao(totalSemana)}</strong></p>
       <button class="btn" id="btnManual">+ Registar dias à mão</button>
+      <div class="exportar">
+        <button class="btn" id="btnPdf">Exportar PDF</button>
+        <button class="btn whatsapp" id="btnWhats">Partilhar no WhatsApp</button>
+      </div>
     </section>`;
 }
 
@@ -172,6 +177,8 @@ function ligarPonto() {
   by('semAnt').onclick = () => mudarSemana(-7);
   by('semSeg').onclick = () => mudarSemana(7);
   by('btnManual').onclick = () => registarDia();
+  by('btnPdf').onclick = () => dialogoPdf('descarregar');
+  by('btnWhats').onclick = () => dialogoPdf('partilhar');
   $app.querySelectorAll('[data-reg]').forEach((b) => {
     b.onclick = () => editar(estado.registos.find((r) => r.id === b.dataset.reg));
   });
@@ -287,6 +294,65 @@ function registarDia(data = chaveDia(new Date())) {
       estado.diaSel = f.data;
       acao(async () => {});
     } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+  };
+}
+
+// ---------- Folha de ponto em PDF (uma por obra) ----------
+function dialogoPdf(modo) {
+  const { ini, fim } = semana(estado.refSemana);
+  const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
+  $dlg.innerHTML = `
+    <form id="fp">
+      <h2>${modo === 'partilhar' ? 'Partilhar no WhatsApp' : 'Exportar PDF'}</h2>
+      <p class="ajuda">Sai uma folha de ponto (PDF) separada para cada obra.</p>
+      <div class="horario">
+        <label>De<input type="date" name="de" required value="${de}" /></label>
+        <label>Até<input type="date" name="ate" required value="${ate}" /></label>
+      </div>
+      <div id="listaObras" class="lista-obras"></div>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes">
+        <button type="button" class="btn" id="cancelar">Cancelar</button>
+        <button class="btn ${modo === 'partilhar' ? 'whatsapp' : 'primario'}" id="ok">${modo === 'partilhar' ? 'Partilhar' : 'Exportar'}</button>
+      </div>
+    </form>`;
+  $dlg.showModal();
+  const modPdf = import('./pdf.js'); // carregado só quando é preciso (biblioteca grande)
+  const form = document.getElementById('fp');
+  let grupos = new Map();
+  const carregar = async () => {
+    const f = Object.fromEntries(new FormData(form));
+    const lista = document.getElementById('listaObras');
+    if (!f.de || !f.ate || f.ate < f.de) { lista.innerHTML = ''; grupos = new Map(); return; }
+    const a = new Date(`${f.de}T00:00`), b = new Date(`${f.ate}T00:00`); b.setDate(b.getDate() + 1);
+    const regs = await api.registos(estado.user.id, a, b);
+    grupos = new Map();
+    for (const r of regs) { if (!grupos.has(r.obra_id)) grupos.set(r.obra_id, []); grupos.get(r.obra_id).push(r); }
+    lista.innerHTML = grupos.size ? [...grupos].map(([o, rs]) => `
+      <label class="check"><input type="checkbox" name="obra" value="${o}" checked />
+        <span>${esc(nomeObra(o))}</span><strong>${duracao(rs.reduce((s, r) => s + minutos(r), 0))}</strong></label>`).join('')
+      : '<p class="vazio">Sem registos neste período.</p>';
+  };
+  form.querySelectorAll('input[type=date]').forEach((i) => { i.onchange = carregar; });
+  carregar();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const de = fd.get('de'), ate = fd.get('ate');
+    const escolhidas = fd.getAll('obra');
+    const erroEl = document.getElementById('erroDlg');
+    try {
+      if (!escolhidas.length) throw new Error('Não há obras com registos para exportar.');
+      const { gerarPdf, nomeFicheiro } = await modPdf;
+      const ficheiros = escolhidas.map((o) => ({
+        nome: nomeFicheiro(nomeObra(o), estado.eu.nome, de, ate),
+        doc: gerarPdf({ obra: nomeObra(o), trabalhador: estado.eu.nome, de, ate, registos: grupos.get(o) }),
+      }));
+      const texto = `Folha de ponto ${estado.eu.nome}, ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}`;
+      const aviso = modo === 'partilhar' ? await partilhar(ficheiros, texto) : await descarregar(ficheiros);
+      if (aviso) { erroEl.classList.add('ok'); erroEl.textContent = aviso; } else $dlg.close();
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
   };
 }
 

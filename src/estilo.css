@@ -71,3 +71,8 @@ dialog form { display: grid; gap: 12px; }
 .btn:disabled { opacity: .5; }
 label.check { display: flex; align-items: center; gap: 8px; }
 label.check input { width: auto; }
+.exportar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn.whatsapp { background: #25d366; border-color: #25d366; color: #fff; font-weight: 600; }
+.lista-obras { display: grid; gap: 6px; }
+.lista-obras label.check { display: grid; grid-template-columns: auto 1fr auto; padding: 8px 0; border-top: 1px solid var(--linha); color: #1b2733; }
+.erro.ok { color: var(--verde); }
