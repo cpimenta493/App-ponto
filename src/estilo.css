@@ -166,3 +166,10 @@ h3.sub { margin: 8px 0 0; font-size: .9rem; color: #555; }
 .linha-mov .saida { color: var(--vermelho); font-weight: 600; }
 .linha-mov small { color: #666; }
 .historico { max-height: 40vh; overflow-y: auto; }
+details.expansivel > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+details.expansivel > summary::-webkit-details-marker { display: none; }
+details.expansivel > summary::before { content: '▸'; color: var(--azul); transition: transform .15s; }
+details.expansivel[open] > summary::before { transform: rotate(90deg); }
+details.expansivel > summary h2 { flex: 1; margin: 0; }
+.resumo-exp { font-weight: 600; font-variant-numeric: tabular-nums; }
+details.expansivel[open] > summary { margin-bottom: 8px; }

@@ -995,14 +995,14 @@ function htmlPainelObraTrabalhador(o) {
       <div class="kpi"><span class="kpi-val">${duracao(min)}</span><span class="kpi-rot">As minhas horas no mês</span></div>
       <div class="kpi"><span class="kpi-val">${dias.length}</span><span class="kpi-rot">Dias que trabalhei aqui</span></div>
     </section>
-    <section class="cartao">
-      <h2>Os meus registos nesta obra</h2>
+    <details class="cartao expansivel">
+      <summary><h2>Os meus registos nesta obra</h2><span class="resumo-exp">${duracao(min)}</span></summary>
       ${lista || '<p class="vazio">Sem registos neste mês.</p>'}
       <div class="exportar">
         <button class="btn" data-meu="descarregar">A minha folha (PDF)</button>
         <button class="btn whatsapp" data-meu="partilhar">WhatsApp</button>
       </div>
-    </section>
+    </details>
     ${htmlMaterial(o)}
     <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases e progresso desta obra. Em breve.</p></section>`;
 }
