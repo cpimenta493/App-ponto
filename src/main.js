@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const estado = {
   user: null, eu: null, obras: [], aberto: null, registos: [],
-  separador: 'calendario', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()),
+  separador: 'calendario', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()), selecao: null,
   msg: '', ocupado: false,
 };
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
@@ -287,7 +287,7 @@ function htmlCalendario() {
     const fora = d < m.ini || d >= m.fim;
     const obras = info ? [...new Set(info.registos.map((r) => r.obra_id))] : [];
     celulas += `
-      <button class="cel ${fora ? 'fora' : ''} ${k === hoje ? 'hoje' : ''} ${k === estado.diaSel ? 'sel' : ''}" data-dia="${k}">
+      <button class="cel ${fora ? 'fora' : ''} ${k === hoje ? 'hoje' : ''} ${!estado.selecao && k === estado.diaSel ? 'sel' : ''} ${estado.selecao?.has(k) ? 'marcado' : ''}" data-dia="${k}" ${estado.selecao && fora ? 'disabled' : ''}>
         <span class="num">${d.getDate()}</span>
         ${obras.map((o) => `<span class="ponto-obra" style="background:${corObra(o)}" title="${esc(nomeObra(o))}"></span>`).join('')}
         ${info ? `<span class="h">${Math.floor(info.total / 60)}h${info.total % 60 ? String(info.total % 60).padStart(2, '0') : ''}</span>` : ''}
@@ -301,12 +301,24 @@ function htmlCalendario() {
     <div class="leg"><span class="ponto-obra" style="background:${corObra(o)}"></span><span>${esc(nomeObra(o))}</span><strong>${duracao(min)}</strong></div>`).join('');
   const sel = dias.get(estado.diaSel);
   const detalhe = sel ? sel.registos.map((r) => `
-      <button class="linha" data-reg="${r.id}">
-        <span class="horas">${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span>
-        <span class="nome-obra"><span class="ponto-obra" style="background:${corObra(r.obra_id)}"></span> ${esc(nomeObra(r.obra_id))}</span>
-        <span class="dur">${duracao(minutos(r))}</span>
-      </button>`).join('') + `<p class="resumo">Resumo: <strong>${duracao(sel.total)}</strong></p>`
+      <div class="linha-reg">
+        <button class="linha" data-reg="${r.id}">
+          <span class="horas">${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span>
+          <span class="nome-obra"><span class="ponto-obra" style="background:${corObra(r.obra_id)}"></span> ${esc(nomeObra(r.obra_id))}</span>
+          <span class="dur">${duracao(minutos(r))}</span>
+        </button>
+        <button class="apagar-x" data-apagar="${r.id}" aria-label="Apagar registo">✕</button>
+      </div>`).join('') + `<div class="dia-rodape"><button class="ligacao perigo" id="apagarDia">Apagar este dia</button><p class="resumo">Resumo: <strong>${duracao(sel.total)}</strong></p></div>`
     : '<p class="vazio">Sem registos neste dia.</p>';
+  const nSel = estado.selecao?.size ?? 0;
+  const barraSel = estado.selecao ? `
+    <section class="barra-sel">
+      <p>${nSel ? `${nSel} dia(s) selecionado(s)` : 'Toque nos dias que quer apagar.'}</p>
+      <div class="botoes">
+        <button class="btn" id="selCancelar">Cancelar</button>
+        <button class="btn perigo-cheio" id="selApagar" ${nSel ? '' : 'disabled'}>Apagar</button>
+      </div>
+    </section>` : '';
   return `
     ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
     <section class="cartao">
@@ -319,8 +331,10 @@ function htmlCalendario() {
         ${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<span class="dsem">${d}</span>`).join('')}
         ${celulas}
       </div>
+      ${estado.selecao ? '' : '<button class="ligacao" id="selIniciar">Selecionar vários dias para apagar</button>'}
     </section>
-    <section class="dia">
+    ${barraSel}
+    <section class="dia" ${estado.selecao ? 'hidden' : ''}>
       <h3>${dataLonga(new Date(`${estado.diaSel}T12:00`))}</h3>
       ${detalhe}
     </section>
@@ -343,6 +357,7 @@ function ligarCalendario() {
     const r = estado.refMes;
     estado.refMes = new Date(r.getFullYear(), r.getMonth() + n, 1);
     estado.diaSel = chaveDia(estado.refMes);
+    if (estado.selecao) estado.selecao = new Set();
     acao(async () => {});
   };
   document.getElementById('mesAnt').onclick = () => mudarMes(-1);
@@ -350,6 +365,10 @@ function ligarCalendario() {
   $app.querySelectorAll('[data-dia]').forEach((b) => {
     b.onclick = () => {
       const k = b.dataset.dia;
+      if (estado.selecao) {
+        if (estado.selecao.has(k)) estado.selecao.delete(k); else estado.selecao.add(k);
+        desenhar(); return;
+      }
       estado.diaSel = k;
       const d = new Date(`${k}T12:00`);
       if (d.getMonth() !== estado.refMes.getMonth()) { estado.refMes = new Date(d.getFullYear(), d.getMonth(), 1); acao(async () => {}); } else desenhar();
@@ -363,6 +382,32 @@ function ligarCalendario() {
   $app.querySelectorAll('[data-reg]').forEach((b) => {
     b.onclick = () => editar(estado.registosMes.find((r) => r.id === b.dataset.reg));
   });
+  $app.querySelectorAll('[data-apagar]').forEach((b) => {
+    b.onclick = () => { if (confirm('Apagar este registo?')) acao(() => api.apagar(b.dataset.apagar)); };
+  });
+  const regsDe = (dias) => estado.registosMes.filter((r) => dias.has(chaveDia(r.entrada)));
+  const apagarDias = async (dias) => {
+    const regs = regsDe(dias);
+    const pendentes = regs.filter((r) => r.estado !== 'aprovado');
+    if (!regs.length) throw new Error('Os dias escolhidos não têm registos.');
+    const n = await api.apagarVarios(pendentes.map((r) => r.id));
+    if (n < regs.length) estado.msg = `${regs.length - n} registo(s) aprovado(s) não foram apagados.`;
+  };
+  const apagarDia = document.getElementById('apagarDia');
+  if (apagarDia) apagarDia.onclick = () => {
+    if (confirm('Apagar todos os registos deste dia?')) acao(() => apagarDias(new Set([estado.diaSel])));
+  };
+  const selIniciar = document.getElementById('selIniciar');
+  if (selIniciar) selIniciar.onclick = () => { estado.selecao = new Set(); desenhar(); };
+  if (estado.selecao) {
+    document.getElementById('selCancelar').onclick = () => { estado.selecao = null; desenhar(); };
+    document.getElementById('selApagar').onclick = () => {
+      const dias = estado.selecao;
+      const n = regsDe(dias).length;
+      if (!confirm(`Apagar ${n} registo(s) de ${dias.size} dia(s)? Não é possível desfazer.`)) return;
+      acao(async () => { await apagarDias(dias); estado.selecao = null; });
+    };
+  }
 }
 
 // ---------- Definições: lembretes ----------

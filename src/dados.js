@@ -81,6 +81,10 @@ function supabaseApi() {
       })));
       erro(error);
     },
+    async apagarVarios(ids) {
+      const { data, error } = await sb.from('registos').delete().in('id', ids).select('id');
+      erro(error); return data.length;
+    },
     async apagar(id) {
       const { error } = await sb.from('registos').delete().eq('id', id); erro(error);
     },
@@ -141,6 +145,11 @@ function demoApi() {
       const novos = lista.map((r) => ({ id: id(), trabalhador_id: r.trabalhador_id, obra_id: r.obra_id,
         entrada: new Date(r.entrada).toISOString(), saida: new Date(r.saida).toISOString(), estado: 'pendente' }));
       gravar('registos', [...ler('registos', []), ...novos]);
+    },
+    async apagarVarios(ids) {
+      const antes = ler('registos', []);
+      const depois = antes.filter((r) => !ids.includes(r.id));
+      gravar('registos', depois); return antes.length - depois.length;
     },
     async apagar(rid) { gravar('registos', ler('registos', []).filter((r) => r.id !== rid)); },
   };
