@@ -10,7 +10,8 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 - Calendário do mês com as obras de cada dia e horas por obra.
 - Definições: lembretes no telemóvel (ligar/desligar, horas e dias), só na app Android.
 - Exportar a folha de ponto em PDF (uma por obra, formato do extrato) e partilhar no WhatsApp.
-- Separador **Obras** para criar e arquivar obras.
+- Papéis: administrador (tudo), responsável (obras e folha da equipa), trabalhador (só o seu). Requer `supabase/003_responsavel.sql`.
+- Separador **Obras** (responsáveis e admins): criar e arquivar obras e exportar a folha de ponto da equipa por obra.
 - Separador **Admin** (só administradores): papel, ativo, admin, nome, horas do mês e PDF de cada pessoa. Requer `supabase/002_admin.sql`.
 - Sem configuração do Supabase, a app abre em **modo demonstração** (dados só no dispositivo).
 

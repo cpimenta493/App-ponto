@@ -13,6 +13,8 @@ const estado = {
   separador: 'inicio', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()), selecao: null,
   msg: '', ocupado: false,
 };
+// Admin: tudo. Responsável: parte de obras (obras e folhas da equipa). Trabalhador: só o seu.
+const gestor = () => !!estado.eu && estado.eu.ativo !== false && (estado.eu.admin || estado.eu.papel === 'responsavel');
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
 
 async function iniciar() {
@@ -37,7 +39,7 @@ async function recarregar() {
   const semAtual = semana(hojeIni).ini, mesAtual = mes(hojeIni).ini;
   const iniPainel = new Date(Math.min(semAtual, mesAtual, hojeIni - 6 * 864e5));
   estado.registosPainel = await api.registos(estado.user.id, iniPainel, amanha);
-  if (estado.eu?.admin) {
+  if (gestor()) {
     const [equipa, registosEquipa] = await Promise.all([api.trabalhadores(), api.registosTodos(m.ini, m.fim)]);
     Object.assign(estado, { equipa, registosEquipa });
   }
@@ -85,6 +87,7 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
 
 // ---------- Ecrã principal ----------
 function desenhar() {
+  if ((estado.separador === 'obras' && !gestor()) || (estado.separador === 'admin' && !estado.eu?.admin)) estado.separador = 'inicio';
   $app.innerHTML = `
     <header>
       <div><strong>${esc(estado.eu?.nome)}</strong><small>${estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}${estado.eu?.admin ? ' · Administrador' : ''}</small></div>
@@ -94,7 +97,7 @@ function desenhar() {
     <nav>
       <button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
-      <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
+      ${gestor() ? `<button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>` : ''}
       ${estado.eu?.admin ? `<button data-sep="admin" class="${estado.separador === 'admin' ? 'ativo' : ''}">Admin</button>` : ''}
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
@@ -198,7 +201,7 @@ function registarDia(data = chaveDia(new Date())) {
     ev.preventDefault();
     const f = ler();
     try {
-      if (!f.obra) throw new Error('Crie primeiro uma obra no separador Obras.');
+      if (!f.obra) throw new Error('Ainda não há obras. Peça ao responsável para criar uma.');
       const dias = diasEntre(f.data, f.ate, !!f.saltarFds);
       if (!dias.length) throw new Error('Não há dias úteis nesse intervalo.');
       const porDiaPares = dias.map((d) => montarDia({ ...f, data: d }));
@@ -330,7 +333,7 @@ function htmlInicio() {
   const nome = (estado.eu?.nome ?? '').split(' ')[0];
 
   let equipa = '';
-  if (estado.eu?.admin && estado.equipa && mes(estado.refMes).ini.getTime() === m.ini.getTime()) {
+  if (gestor() && estado.equipa && mes(estado.refMes).ini.getTime() === m.ini.getTime()) {
     const ativos = estado.equipa.filter((t) => t.ativo);
     const comHoje = new Set((estado.registosEquipa ?? []).filter((r) => chaveDia(r.entrada) === kHoje).map((r) => r.trabalhador_id));
     equipa = `
@@ -340,7 +343,11 @@ function htmlInicio() {
           <div class="kpi"><span class="kpi-val">${duracao(soma(estado.registosEquipa ?? []))}</span><span class="kpi-rot">Horas da equipa</span></div>
           <div class="kpi"><span class="kpi-val">${comHoje.size} / ${ativos.length}</span><span class="kpi-rot">Já registaram hoje</span></div>
         </div>
-        <button class="ligacao" id="irAdmin">Ver equipa</button>
+        <div class="exportar">
+          <button class="btn" data-equipa="descarregar">Folha da equipa (PDF)</button>
+          <button class="btn whatsapp" data-equipa="partilhar">Equipa no WhatsApp</button>
+        </div>
+        ${estado.eu.admin ? '<button class="ligacao" id="irAdmin">Ver equipa</button>' : ''}
       </section>`;
   }
 
@@ -392,6 +399,7 @@ function ligarInicio() {
   document.getElementById('iniRegistar').onclick = () => registarDia(chaveDia(new Date()));
   document.getElementById('iniPdf').onclick = () => dialogoPdf('descarregar');
   document.getElementById('iniWhats').onclick = () => dialogoPdf('partilhar');
+  $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
   const irAdmin = document.getElementById('irAdmin');
   if (irAdmin) irAdmin.onclick = () => { estado.separador = 'admin'; desenhar(); };
 }
@@ -657,10 +665,83 @@ function ligarAdmin() {
   });
 }
 
+// ---------- Folha de ponto da equipa (gestores) ----------
+function dialogoEquipa(modo) {
+  const { ini, fim } = semana(new Date());
+  const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
+  $dlg.innerHTML = `
+    <form id="fe">
+      <h2>Folha da equipa · ${modo === 'partilhar' ? 'WhatsApp' : 'PDF'}</h2>
+      <p class="ajuda">Sai um PDF por obra, com o extrato de cada trabalhador que lá registou horas.</p>
+      <div class="horario">
+        <label>De<input type="date" name="de" required value="${de}" /></label>
+        <label>Até<input type="date" name="ate" required value="${ate}" /></label>
+      </div>
+      <div id="listaObras" class="lista-obras"><p class="vazio">A carregar…</p></div>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes">
+        <button type="button" class="btn" id="cancelar">Cancelar</button>
+        <button class="btn ${modo === 'partilhar' ? 'whatsapp' : 'primario'}" id="ok">${modo === 'partilhar' ? 'Partilhar' : 'Exportar'}</button>
+      </div>
+    </form>`;
+  $dlg.showModal();
+  const modPdf = import('./pdf.js');
+  const form = document.getElementById('fe');
+  let grupos = new Map();
+  let nomes = new Map();
+  const carregar = async () => {
+    const f = Object.fromEntries(new FormData(form));
+    const lista = document.getElementById('listaObras');
+    if (!f.de || !f.ate || f.ate < f.de) { lista.innerHTML = ''; grupos = new Map(); return; }
+    const a = new Date(`${f.de}T00:00`), b = new Date(`${f.ate}T00:00`); b.setDate(b.getDate() + 1);
+    const [regs, equipa] = await Promise.all([api.registosTodos(a, b), api.trabalhadores()]);
+    nomes = new Map(equipa.map((t) => [t.id, t.nome]));
+    grupos = new Map();
+    for (const r of regs) { if (!grupos.has(r.obra_id)) grupos.set(r.obra_id, []); grupos.get(r.obra_id).push(r); }
+    lista.innerHTML = grupos.size ? [...grupos].map(([o, rs]) => {
+      const n = new Set(rs.map((r) => r.trabalhador_id)).size;
+      return `<label class="check"><input type="checkbox" name="obra" value="${o}" checked />
+        <span>${esc(nomeObra(o))}<br><small>${n} trabalhador(es)</small></span><strong>${duracao(rs.reduce((s, r) => s + minutos(r), 0))}</strong></label>`;
+    }).join('') : '<p class="vazio">Sem registos neste período.</p>';
+  };
+  form.querySelectorAll('input[type=date]').forEach((i) => { i.onchange = carregar; });
+  carregar().catch((e) => { document.getElementById('erroDlg').textContent = e.message; });
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const de = fd.get('de'), ate = fd.get('ate');
+    const escolhidas = fd.getAll('obra');
+    const erroEl = document.getElementById('erroDlg');
+    try {
+      if (!escolhidas.length) throw new Error('Não há obras com registos para exportar.');
+      const { gerarPdfEquipa, nomeFicheiro } = await modPdf;
+      const ficheiros = escolhidas.map((o) => {
+        const porTrab = new Map();
+        for (const r of grupos.get(o)) { if (!porTrab.has(r.trabalhador_id)) porTrab.set(r.trabalhador_id, []); porTrab.get(r.trabalhador_id).push(r); }
+        const trabalhadores = [...porTrab].map(([t, registos]) => ({ nome: nomes.get(t) ?? '(sem nome)', registos }))
+          .sort((x, y) => x.nome.localeCompare(y.nome));
+        return { nome: nomeFicheiro(nomeObra(o), 'equipa', de, ate), doc: gerarPdfEquipa({ obra: nomeObra(o), de, ate, trabalhadores }) };
+      });
+      const texto = `Folha de ponto da equipa, ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}`;
+      const aviso = modo === 'partilhar' ? await partilhar(ficheiros, texto) : await descarregar(ficheiros);
+      if (aviso) { erroEl.classList.add('ok'); erroEl.textContent = aviso; } else $dlg.close();
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
+}
+
 // ---------- Obras ----------
 function htmlObras() {
   return `
     ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    <section class="cartao">
+      <h2>Folha de ponto da equipa</h2>
+      <p class="ajuda">Um PDF por obra com todos os trabalhadores, cada um com o seu extrato.</p>
+      <div class="exportar">
+        <button class="btn" data-equipa="descarregar">Exportar PDF</button>
+        <button class="btn whatsapp" data-equipa="partilhar">Partilhar no WhatsApp</button>
+      </div>
+    </section>
     <section class="cartao">
       <form id="fo" class="linha-form">
         <input name="nome" placeholder="Nome da obra nova" required />
@@ -674,6 +755,7 @@ function htmlObras() {
     </section>`;
 }
 function ligarObras() {
+  $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
   document.getElementById('fo').onsubmit = (ev) => {
     ev.preventDefault();
     const nome = new FormData(ev.target).get('nome').trim();

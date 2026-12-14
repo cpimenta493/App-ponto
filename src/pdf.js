@@ -27,7 +27,36 @@ export function nomeFicheiro(obra, trabalhador, de, ate) {
  *   de/ate no formato AAAA-MM-DD; registos só desta obra e deste trabalhador.
  */
 export function gerarPdf({ obra, trabalhador, de, ate, registos, app = 'ObraFácil' }) {
+  return gerarPdfEquipa({ obra, de, ate, app, trabalhadores: [{ nome: trabalhador, registos }] });
+}
+
+/** Folha da equipa: um extrato completo (com página de resumo) por trabalhador, tudo num só PDF da obra. */
+export function gerarPdfEquipa({ obra, de, ate, trabalhadores, app = 'ObraFácil' }) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const seccoes = [];
+  trabalhadores.forEach((t, i) => {
+    if (i > 0) doc.addPage();
+    const inicio = doc.getNumberOfPages();
+    desenharExtrato(doc, { obra, trabalhador: t.nome, de, ate, registos: t.registos, app });
+    seccoes.push([inicio, doc.getNumberOfPages()]);
+  });
+  // Rodapé: numeração dentro de cada trabalhador, como no extrato original
+  const L = 40, R = doc.internal.pageSize.getWidth() - 40;
+  for (const [a, b] of seccoes) {
+    for (let p = a; p <= b; p++) {
+      doc.setPage(p);
+      const yb = doc.internal.pageSize.getHeight() - 30;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(120, 120, 120);
+      doc.text('Inclui registos pendentes de aprovação.', L, yb);
+      doc.text('Saldo e banco de horas: sem dados para cálculo.', L, yb + 9);
+      doc.text(`Página ${p - a + 1} / ${b - a + 1}`, R, yb, { align: 'right' });
+    }
+  }
+  doc.setProperties({ title: `Extrato ${obra}`, creator: app });
+  return doc;
+}
+
+function desenharExtrato(doc, { obra, trabalhador, de, ate, registos, app }) {
   const L = 40, R = doc.internal.pageSize.getWidth() - 40, W = R - L;
   const FUNDO = doc.internal.pageSize.getHeight() - 60;
   const col = W / 4;
@@ -114,18 +143,6 @@ export function gerarPdf({ obra, trabalhador, de, ate, registos, app = 'ObraFác
     caixa(xr + wl, yr, wv, 20, cor); texto(val, xr + wl + wv / 2, yr + 13, { negrito: neg });
     yr += 20;
   }
-
-  // Rodapé em todas as páginas
-  const n = doc.getNumberOfPages();
-  for (let p = 1; p <= n; p++) {
-    doc.setPage(p);
-    const yb = doc.internal.pageSize.getHeight() - 30;
-    texto('Inclui registos pendentes de aprovação.', L, yb, { tam: 6, alinhar: 'left', cor: [120, 120, 120] });
-    texto('Saldo e banco de horas: sem dados para cálculo.', L, yb + 9, { tam: 6, alinhar: 'left', cor: [120, 120, 120] });
-    texto(`Página ${p} / ${n}`, R, yb, { tam: 6, alinhar: 'right', cor: [120, 120, 120] });
-  }
-  doc.setProperties({ title: `Extrato ${obra} | ${trabalhador}`, creator: app });
-  return doc;
 }
 
 /** Agrupa os registos do período por obra (uma folha por obra). */
@@ -138,4 +155,4 @@ export function porObra(registos) {
   return m;
 }
 
-export { chaveDia };
+
