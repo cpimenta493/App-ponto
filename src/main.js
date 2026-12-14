@@ -9,7 +9,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const estado = {
   user: null, eu: null, obras: [], aberto: null, registos: [],
-  separador: 'ponto', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()),
+  separador: 'calendario', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()),
   msg: '', ocupado: false,
 };
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
@@ -79,109 +79,17 @@ function desenhar() {
     </header>
     ${MODO_DEMO ? '<p class="demo faixa">Modo demonstração: dados só neste dispositivo.</p>' : ''}
     <nav>
-      <button data-sep="ponto" class="${estado.separador === 'ponto' ? 'ativo' : ''}">Ponto</button>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
       <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
     </nav>
-    <main>${{ ponto: htmlPonto, calendario: htmlCalendario, obras: htmlObras }[estado.separador]()}</main>`;
+    <main>${{ calendario: htmlCalendario, obras: htmlObras }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); estado.user = null; });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
-  ({ ponto: ligarPonto, calendario: ligarCalendario, obras: ligarObras })[estado.separador]();
+  ({ calendario: ligarCalendario, obras: ligarObras })[estado.separador]();
 }
 
 function opcoesObras(sel) {
   return estado.obras.filter((o) => o.ativa || o.id === sel).map((o) => `<option value="${o.id}" ${o.id === sel ? 'selected' : ''}>${esc(o.nome)}</option>`).join('');
-}
-
-function htmlPonto() {
-  const a = estado.aberto;
-  const ultimaObra = localStorage.getItem('ponto.ultimaObra');
-  const cartao = a ? `
-    <section class="cartao a-trabalhar">
-      <p class="rotulo">A trabalhar</p>
-      <p class="obra">${esc(nomeObra(a.obra_id))}</p>
-      <p>Entrada às <strong>${hora(a.entrada)}</strong> · <span id="decorrido">${duracao(minutos(a))}</span></p>
-      <button class="btn grande saida" id="btnSaida">Saída</button>
-      <details>
-        <summary>Mudar de obra</summary>
-        <select id="obraNova">${opcoesObras()}</select>
-        <button class="btn" id="btnMudar">Saída daqui e entrada nesta obra</button>
-      </details>
-    </section>` : `
-    <section class="cartao">
-      <p class="rotulo">Fora de serviço</p>
-      ${estado.obras.some((o) => o.ativa) ? `
-        <label>Obra<select id="obra">${opcoesObras(ultimaObra)}</select></label>
-        <button class="btn grande entrada" id="btnEntrada">Entrada</button>`
-    : '<p>Ainda não há obras. Crie uma no separador <strong>Obras</strong>.</p>'}
-    </section>`;
-
-  const { ini, fim } = semana(estado.refSemana);
-  const ultimoDia = new Date(fim - 1);
-  const dias = porDia(estado.registos);
-  const totalSemana = dias.reduce((s, d) => s + d.total, 0);
-  const lista = dias.length ? dias.map((d) => `
-      <div class="dia">
-        <h3>${dataLonga(d.data)}</h3>
-        ${d.registos.map((r) => `
-          <button class="linha" data-reg="${r.id}">
-            <span class="horas">${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span>
-            <span class="nome-obra">${esc(nomeObra(r.obra_id))}</span>
-            <span class="dur">${duracao(minutos(r))}</span>
-          </button>`).join('')}
-        <p class="resumo">Resumo: <strong>${duracao(d.total)}</strong></p>
-      </div>`).join('') : '<p class="vazio">Sem registos nesta semana.</p>';
-
-  return `
-    ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
-    ${cartao}
-    <section class="semana">
-      <div class="semana-cab">
-        <button class="btn pequeno" id="semAnt" aria-label="Semana anterior">‹</button>
-        <h2>${dataLonga(ini).slice(6)} – ${dataLonga(ultimoDia).slice(6)}</h2>
-        <button class="btn pequeno" id="semSeg" aria-label="Semana seguinte">›</button>
-      </div>
-      ${lista}
-      <p class="total">Trabalhado na semana: <strong>${duracao(totalSemana)}</strong></p>
-      <button class="btn" id="btnManual">+ Registar dias à mão</button>
-      <div class="exportar">
-        <button class="btn" id="btnPdf">Exportar PDF</button>
-        <button class="btn whatsapp" id="btnWhats">Partilhar no WhatsApp</button>
-      </div>
-    </section>`;
-}
-
-let relogio;
-function ligarPonto() {
-  const by = (id) => document.getElementById(id);
-  clearInterval(relogio);
-  if (estado.aberto) {
-    relogio = setInterval(() => { const el = by('decorrido'); if (el) el.textContent = duracao(minutos(estado.aberto)); }, 30000);
-    by('btnSaida').onclick = () => acao(() => api.saida(estado.aberto.id));
-    by('btnMudar').onclick = () => acao(async () => {
-      const obra = by('obraNova').value;
-      if (obra === estado.aberto.obra_id) throw new Error('Já está nessa obra.');
-      const agora = new Date();
-      await api.saida(estado.aberto.id, agora);
-      await api.entrada(estado.user.id, obra, agora);
-      localStorage.setItem('ponto.ultimaObra', obra);
-    });
-  } else if (by('btnEntrada')) {
-    by('btnEntrada').onclick = () => acao(async () => {
-      const obra = by('obra').value;
-      localStorage.setItem('ponto.ultimaObra', obra);
-      await api.entrada(estado.user.id, obra);
-    });
-  }
-  const mudarSemana = (dias) => { estado.refSemana = new Date(estado.refSemana.getTime() + dias * 864e5); acao(async () => {}); };
-  by('semAnt').onclick = () => mudarSemana(-7);
-  by('semSeg').onclick = () => mudarSemana(7);
-  by('btnManual').onclick = () => registarDia();
-  by('btnPdf').onclick = () => dialogoPdf('descarregar');
-  by('btnWhats').onclick = () => dialogoPdf('partilhar');
-  $app.querySelectorAll('[data-reg]').forEach((b) => {
-    b.onclick = () => editar(estado.registos.find((r) => r.id === b.dataset.reg));
-  });
 }
 
 // ---------- Corrigir / adicionar registo ----------
@@ -299,7 +207,7 @@ function registarDia(data = chaveDia(new Date())) {
 
 // ---------- Folha de ponto em PDF (uma por obra) ----------
 function dialogoPdf(modo) {
-  const { ini, fim } = semana(estado.refSemana);
+  const { ini, fim } = semana(new Date(`${estado.diaSel}T12:00`));
   const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
   $dlg.innerHTML = `
     <form id="fp">
@@ -413,7 +321,13 @@ function htmlCalendario() {
     <section class="dia">
       <h3>${dataLonga(new Date(`${estado.diaSel}T12:00`))}</h3>
       ${detalhe}
-      <button class="btn" id="btnDia">+ Registar este dia</button>
+    </section>
+    <section class="acoes">
+      <button class="btn primario" id="btnDia">+ Registar dias</button>
+      <div class="exportar">
+        <button class="btn" id="btnPdf">Exportar PDF</button>
+        <button class="btn whatsapp" id="btnWhats">Partilhar no WhatsApp</button>
+      </div>
     </section>
     <section class="dia">
       <h3>Obras neste mês</h3>
@@ -442,6 +356,8 @@ function ligarCalendario() {
   const btnDia = document.getElementById('btnDia');
   if (estado.diaSel > chaveDia(new Date())) btnDia.disabled = true;
   btnDia.onclick = () => registarDia(estado.diaSel);
+  document.getElementById('btnPdf').onclick = () => dialogoPdf('descarregar');
+  document.getElementById('btnWhats').onclick = () => dialogoPdf('partilhar');
   $app.querySelectorAll('[data-reg]').forEach((b) => {
     b.onclick = () => editar(estado.registosMes.find((r) => r.id === b.dataset.reg));
   });

@@ -2,7 +2,7 @@
 
 App de registo de ponto da equipa: web app (telemóvel e computador) e APK Android, a partir do mesmo código.
 
-- Cada trabalhador entra com a sua conta e marca **Entrada / Saída** num só ecrã, escolhendo a obra.
+- Ecrã principal: calendário do mês; cada trabalhador regista os seus dias (obra, entrada, pausa, saída).
 - "Mudar de obra" fecha o registo atual e abre outro na obra nova, à mesma hora.
 - Lista da semana agrupada por dia, com resumo diário (como na folha de ponto).
 - "Registar dia à mão" (entrada, pausa, saída) e correção de registos pendentes.

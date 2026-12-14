@@ -76,3 +76,4 @@ label.check input { width: auto; }
 .lista-obras { display: grid; gap: 6px; }
 .lista-obras label.check { display: grid; grid-template-columns: auto 1fr auto; padding: 8px 0; border-top: 1px solid var(--linha); color: #1b2733; }
 .erro.ok { color: var(--verde); }
+.acoes { display: grid; gap: 8px; }
