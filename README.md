@@ -5,7 +5,8 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 - Cada trabalhador entra com a sua conta e marca **Entrada / Saída** num só ecrã, escolhendo a obra.
 - "Mudar de obra" fecha o registo atual e abre outro na obra nova, à mesma hora.
 - Lista da semana agrupada por dia, com resumo diário (como na folha de ponto).
-- "Registo esquecido" e correção de registos pendentes.
+- "Registar dia à mão" (entrada, pausa, saída) e correção de registos pendentes.
+- Calendário do mês com as obras de cada dia e horas por obra.
 - Separador **Obras** para criar e arquivar obras.
 - Sem configuração do Supabase, a app abre em **modo demonstração** (dados só no dispositivo).
 

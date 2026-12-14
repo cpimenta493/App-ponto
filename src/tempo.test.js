@@ -26,3 +26,23 @@ test('data longa em português', () => {
   // No verão Lisboa = UTC+1: 23:30 UTC de domingo já é segunda-feira.
   assert.equal(dataLonga('2026-07-05T23:30:00Z'), 'seg., 6 jul. 2026');
 });
+
+import { montarDia, sobrepoe, mes } from './tempo.js';
+test('dia manual com pausa dá dois registos', () => {
+  const p = montarDia({ data: '2026-12-10', entrada: '08:00', pausaIni: '12:00', pausaFim: '13:00', saida: '17:00' });
+  assert.equal(p.length, 2);
+  assert.equal((p[0].saida - p[0].entrada) / 60000 + (p[1].saida - p[1].entrada) / 60000, 480);
+  assert.equal(montarDia({ data: '2026-12-10', entrada: '08:00', saida: '12:00' }).length, 1);
+  assert.throws(() => montarDia({ data: '2026-12-10', entrada: '08:00', pausaIni: '13:00', pausaFim: '12:00', saida: '17:00' }));
+  assert.throws(() => montarDia({ data: '2026-12-10', entrada: '08:00', pausaIni: '12:00', saida: '17:00' }));
+});
+test('sobreposição', () => {
+  const p = montarDia({ data: '2026-12-10', entrada: '08:00', saida: '12:00' });
+  assert.equal(sobrepoe(p, [{ entrada: new Date('2026-12-10T11:00'), saida: new Date('2026-12-10T14:00') }]), true);
+  assert.equal(sobrepoe(p, [{ entrada: new Date('2026-12-10T12:00'), saida: new Date('2026-12-10T14:00') }]), false);
+});
+test('grelha do mês começa à segunda', () => {
+  const m = mes(new Date(2026, 11, 14));
+  assert.equal(m.grelha.getDay(), 1);
+  assert.equal(m.grelha.getDate(), 30); // 30 nov. 2026
+});

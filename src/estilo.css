@@ -54,3 +54,18 @@ dialog { border: 0; border-radius: 16px; padding: 20px; width: min(92vw, 420px);
 dialog::backdrop { background: #0006; }
 dialog form { display: grid; gap: 12px; }
 .botoes { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.horario { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ajuda { margin: 0; font-size: .8rem; color: #777; }
+.total-dlg { margin: 0; font-weight: 600; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dsem { text-align: center; font-size: .75rem; color: #777; }
+.cel { min-height: 58px; border: 1px solid var(--linha); border-radius: 8px; background: #fff; padding: 4px;
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px; font: inherit; cursor: pointer; }
+.cel .num { width: 100%; text-align: left; font-size: .85rem; }
+.cel .h { width: 100%; text-align: left; font-size: .7rem; color: #444; font-variant-numeric: tabular-nums; }
+.cel.fora { opacity: .4; }
+.cel.hoje .num { font-weight: 700; color: var(--azul); }
+.cel.sel { border: 2px solid var(--azul); }
+.ponto-obra { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.leg { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--linha); }
+.btn:disabled { opacity: .5; }

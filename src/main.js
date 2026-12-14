@@ -1,6 +1,6 @@
 import './estilo.css';
 import { api, MODO_DEMO } from './dados.js';
-import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput } from './tempo.js';
+import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia } from './tempo.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -8,7 +8,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const estado = {
   user: null, eu: null, obras: [], aberto: null, registos: [],
-  separador: 'ponto', refSemana: new Date(), msg: '', ocupado: false,
+  separador: 'ponto', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()),
+  msg: '', ocupado: false,
 };
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
 
@@ -21,10 +22,12 @@ async function iniciar() {
 
 async function recarregar() {
   const { ini, fim } = semana(estado.refSemana);
-  const [obras, aberto, registos] = await Promise.all([
+  const m = mes(estado.refMes);
+  const [obras, aberto, registos, registosMes] = await Promise.all([
     api.obras(), api.aberto(estado.user.id), api.registos(estado.user.id, ini, fim),
+    api.registos(estado.user.id, m.ini, m.fim),
   ]);
-  Object.assign(estado, { obras, aberto, registos });
+  Object.assign(estado, { obras, aberto, registos, registosMes });
   desenhar();
 }
 
@@ -76,12 +79,13 @@ function desenhar() {
     ${MODO_DEMO ? '<p class="demo faixa">Modo demonstração: dados só neste dispositivo.</p>' : ''}
     <nav>
       <button data-sep="ponto" class="${estado.separador === 'ponto' ? 'ativo' : ''}">Ponto</button>
+      <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
       <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
     </nav>
-    <main>${estado.separador === 'ponto' ? htmlPonto() : htmlObras()}</main>`;
+    <main>${{ ponto: htmlPonto, calendario: htmlCalendario, obras: htmlObras }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); estado.user = null; });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
-  if (estado.separador === 'ponto') ligarPonto(); else ligarObras();
+  ({ ponto: ligarPonto, calendario: ligarCalendario, obras: ligarObras })[estado.separador]();
 }
 
 function opcoesObras(sel) {
@@ -138,7 +142,7 @@ function htmlPonto() {
       </div>
       ${lista}
       <p class="total">Trabalhado na semana: <strong>${duracao(totalSemana)}</strong></p>
-      <button class="btn" id="btnManual">+ Registo esquecido</button>
+      <button class="btn" id="btnManual">+ Registar dia à mão</button>
     </section>`;
 }
 
@@ -167,7 +171,7 @@ function ligarPonto() {
   const mudarSemana = (dias) => { estado.refSemana = new Date(estado.refSemana.getTime() + dias * 864e5); acao(async () => {}); };
   by('semAnt').onclick = () => mudarSemana(-7);
   by('semSeg').onclick = () => mudarSemana(7);
-  by('btnManual').onclick = () => editar(null);
+  by('btnManual').onclick = () => registarDia();
   $app.querySelectorAll('[data-reg]').forEach((b) => {
     b.onclick = () => editar(estado.registos.find((r) => r.id === b.dataset.reg));
   });
@@ -215,6 +219,152 @@ function editar(r) {
       acao(async () => {});
     } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
   };
+}
+
+// ---------- Registar um dia à mão ----------
+function registarDia(data = chaveDia(new Date())) {
+  const ultima = localStorage.getItem('ponto.horario');
+  const h = ultima ? JSON.parse(ultima) : { entrada: '08:00', pausaIni: '12:00', pausaFim: '13:00', saida: '17:00' };
+  $dlg.innerHTML = `
+    <form id="fd">
+      <h2>Registar dia</h2>
+      <label>Obra<select name="obra">${opcoesObras(localStorage.getItem('ponto.ultimaObra'))}</select></label>
+      <label>Data<input type="date" name="data" required value="${data}" max="${chaveDia(new Date())}" /></label>
+      <div class="horario">
+        <label>Entrada<input type="time" name="entrada" required value="${h.entrada}" /></label>
+        <label>Início pausa<input type="time" name="pausaIni" value="${h.pausaIni}" /></label>
+        <label>Fim pausa<input type="time" name="pausaFim" value="${h.pausaFim}" /></label>
+        <label>Saída<input type="time" name="saida" required value="${h.saida}" /></label>
+      </div>
+      <p class="ajuda">Sem pausa? Apague as duas horas da pausa.</p>
+      <p class="total-dlg" id="totalDlg"></p>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes">
+        <button type="button" class="btn" id="cancelar">Cancelar</button>
+        <button class="btn primario">Guardar</button>
+      </div>
+    </form>`;
+  $dlg.showModal();
+  const form = document.getElementById('fd');
+  const ler = () => Object.fromEntries(new FormData(form));
+  const atualizarTotal = () => {
+    try {
+      const pares = montarDia(ler());
+      const min = pares.reduce((s, p) => s + (p.saida - p.entrada) / 60000, 0);
+      document.getElementById('totalDlg').textContent = `Total do dia: ${duracao(Math.round(min))}`;
+    } catch { document.getElementById('totalDlg').textContent = ''; }
+  };
+  form.oninput = atualizarTotal; atualizarTotal();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = ler();
+    try {
+      if (!f.obra) throw new Error('Crie primeiro uma obra no separador Obras.');
+      const pares = montarDia(f);
+      if (pares.at(-1).saida > new Date()) throw new Error('A saída não pode ser no futuro.');
+      const ini = new Date(`${f.data}T00:00`), fim = new Date(ini); fim.setDate(fim.getDate() + 1);
+      const existentes = await api.registos(estado.user.id, ini, fim);
+      if (sobrepoe(pares, existentes)) throw new Error('Já existem registos neste dia que se sobrepõem a estas horas.');
+      await api.criarRegistos(pares.map((p) => ({ ...p, trabalhador_id: estado.user.id, obra_id: f.obra })));
+      localStorage.setItem('ponto.ultimaObra', f.obra);
+      localStorage.setItem('ponto.horario', JSON.stringify({ entrada: f.entrada, pausaIni: f.pausaIni, pausaFim: f.pausaFim, saida: f.saida }));
+      $dlg.close();
+      estado.diaSel = f.data;
+      acao(async () => {});
+    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+  };
+}
+
+// ---------- Calendário ----------
+const CORES = ['#1f77b4', '#e8710a', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#17becf', '#7f7f00'];
+function corObra(id) {
+  const ordem = [...estado.obras].sort((a, b) => a.nome.localeCompare(b.nome)).findIndex((o) => o.id === id);
+  return CORES[(ordem < 0 ? 0 : ordem) % CORES.length];
+}
+const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+function htmlCalendario() {
+  const m = mes(estado.refMes);
+  const dias = new Map(porDia(estado.registosMes).map((d) => [d.dia, d]));
+  const hoje = chaveDia(new Date());
+  let celulas = '';
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(m.grelha); d.setDate(d.getDate() + i);
+    if (i >= 35 && d >= m.fim) break;
+    const k = chaveDia(d);
+    const info = dias.get(k);
+    const fora = d < m.ini || d >= m.fim;
+    const obras = info ? [...new Set(info.registos.map((r) => r.obra_id))] : [];
+    celulas += `
+      <button class="cel ${fora ? 'fora' : ''} ${k === hoje ? 'hoje' : ''} ${k === estado.diaSel ? 'sel' : ''}" data-dia="${k}">
+        <span class="num">${d.getDate()}</span>
+        ${obras.map((o) => `<span class="ponto-obra" style="background:${corObra(o)}" title="${esc(nomeObra(o))}"></span>`).join('')}
+        ${info ? `<span class="h">${Math.floor(info.total / 60)}h${info.total % 60 ? String(info.total % 60).padStart(2, '0') : ''}</span>` : ''}
+      </button>`;
+  }
+  // Horas do mês por obra (legenda)
+  const porObra = new Map();
+  for (const r of estado.registosMes) porObra.set(r.obra_id, (porObra.get(r.obra_id) ?? 0) + minutos(r));
+  const totalMes = [...porObra.values()].reduce((a, b) => a + b, 0);
+  const legenda = [...porObra].sort((a, b) => b[1] - a[1]).map(([o, min]) => `
+    <div class="leg"><span class="ponto-obra" style="background:${corObra(o)}"></span><span>${esc(nomeObra(o))}</span><strong>${duracao(min)}</strong></div>`).join('');
+  const sel = dias.get(estado.diaSel);
+  const detalhe = sel ? sel.registos.map((r) => `
+      <button class="linha" data-reg="${r.id}">
+        <span class="horas">${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span>
+        <span class="nome-obra"><span class="ponto-obra" style="background:${corObra(r.obra_id)}"></span> ${esc(nomeObra(r.obra_id))}</span>
+        <span class="dur">${duracao(minutos(r))}</span>
+      </button>`).join('') + `<p class="resumo">Resumo: <strong>${duracao(sel.total)}</strong></p>`
+    : '<p class="vazio">Sem registos neste dia.</p>';
+  return `
+    ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    <section class="cartao">
+      <div class="semana-cab">
+        <button class="btn pequeno" id="mesAnt" aria-label="Mês anterior">‹</button>
+        <h2>${NOMES_MES[m.ini.getMonth()]} ${m.ini.getFullYear()}</h2>
+        <button class="btn pequeno" id="mesSeg" aria-label="Mês seguinte">›</button>
+      </div>
+      <div class="cal">
+        ${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<span class="dsem">${d}</span>`).join('')}
+        ${celulas}
+      </div>
+    </section>
+    <section class="dia">
+      <h3>${dataLonga(new Date(`${estado.diaSel}T12:00`))}</h3>
+      ${detalhe}
+      <button class="btn" id="btnDia">+ Registar este dia</button>
+    </section>
+    <section class="dia">
+      <h3>Obras neste mês</h3>
+      ${legenda || '<p class="vazio">Sem registos neste mês.</p>'}
+      ${totalMes ? `<p class="total">Total do mês: <strong>${duracao(totalMes)}</strong></p>` : ''}
+    </section>`;
+}
+
+function ligarCalendario() {
+  const mudarMes = (n) => {
+    const r = estado.refMes;
+    estado.refMes = new Date(r.getFullYear(), r.getMonth() + n, 1);
+    estado.diaSel = chaveDia(estado.refMes);
+    acao(async () => {});
+  };
+  document.getElementById('mesAnt').onclick = () => mudarMes(-1);
+  document.getElementById('mesSeg').onclick = () => mudarMes(1);
+  $app.querySelectorAll('[data-dia]').forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.dia;
+      estado.diaSel = k;
+      const d = new Date(`${k}T12:00`);
+      if (d.getMonth() !== estado.refMes.getMonth()) { estado.refMes = new Date(d.getFullYear(), d.getMonth(), 1); acao(async () => {}); } else desenhar();
+    };
+  });
+  const btnDia = document.getElementById('btnDia');
+  if (estado.diaSel > chaveDia(new Date())) btnDia.disabled = true;
+  btnDia.onclick = () => registarDia(estado.diaSel);
+  $app.querySelectorAll('[data-reg]').forEach((b) => {
+    b.onclick = () => editar(estado.registosMes.find((r) => r.id === b.dataset.reg));
+  });
 }
 
 // ---------- Obras ----------

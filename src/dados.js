@@ -74,6 +74,13 @@ function supabaseApi() {
     async corrigir(id, campos) {
       const { error } = await sb.from('registos').update(campos).eq('id', id); erro(error);
     },
+    async criarRegistos(lista) {
+      const { error } = await sb.from('registos').insert(lista.map((r) => ({
+        trabalhador_id: r.trabalhador_id, obra_id: r.obra_id,
+        entrada: new Date(r.entrada).toISOString(), saida: new Date(r.saida).toISOString(),
+      })));
+      erro(error);
+    },
     async apagar(id) {
       const { error } = await sb.from('registos').delete().eq('id', id); erro(error);
     },
@@ -129,6 +136,11 @@ function demoApi() {
         throw new Error('A saída tem de ser depois da entrada.');
       }
       gravar('registos', ler('registos', []).map((r) => (r.id === rid ? { ...r, ...campos } : r)));
+    },
+    async criarRegistos(lista) {
+      const novos = lista.map((r) => ({ id: id(), trabalhador_id: r.trabalhador_id, obra_id: r.obra_id,
+        entrada: new Date(r.entrada).toISOString(), saida: new Date(r.saida).toISOString(), estado: 'pendente' }));
+      gravar('registos', [...ler('registos', []), ...novos]);
     },
     async apagar(rid) { gravar('registos', ler('registos', []).filter((r) => r.id !== rid)); },
   };

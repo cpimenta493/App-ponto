@@ -59,3 +59,37 @@ export function paraInput(d) {
   const p = (n) => String(n).padStart(2, '0');
   return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`;
 }
+
+/**
+ * Converte um dia preenchido à mão (data + horas "HH:MM") em pares Entrada/Saída.
+ * Com pausa: [entrada–início pausa] e [fim pausa–saída], como na folha de ponto.
+ */
+export function montarDia({ data, entrada, pausaIni, pausaFim, saida }) {
+  const t = (h) => new Date(`${data}T${h}`);
+  if (!data || !entrada || !saida) throw new Error('Preencha a data, a entrada e a saída.');
+  if (!!pausaIni !== !!pausaFim) throw new Error('Preencha o início e o fim da pausa, ou deixe ambos vazios.');
+  const marcas = pausaIni ? [entrada, pausaIni, pausaFim, saida] : [entrada, saida];
+  for (let i = 1; i < marcas.length; i++) {
+    if (marcas[i] <= marcas[i - 1]) throw new Error('As horas têm de estar por ordem: entrada, pausa, saída.');
+  }
+  const pares = [];
+  for (let i = 0; i < marcas.length; i += 2) pares.push({ entrada: t(marcas[i]), saida: t(marcas[i + 1]) });
+  return pares;
+}
+
+/** true se algum par se sobrepõe a um registo existente. */
+export function sobrepoe(pares, registos, agora = new Date()) {
+  return pares.some((p) => registos.some((r) => {
+    const ri = new Date(r.entrada), rf = r.saida ? new Date(r.saida) : agora;
+    return p.entrada < rf && ri < p.saida;
+  }));
+}
+
+/** Mês de referência: 1.º dia, 1.º dia do mês seguinte e início da grelha (segunda-feira). */
+export function mes(ref = new Date()) {
+  const ini = new Date(ref.getFullYear(), ref.getMonth(), 1);
+  const fim = new Date(ref.getFullYear(), ref.getMonth() + 1, 1);
+  const grelha = new Date(ini);
+  grelha.setDate(grelha.getDate() - ((grelha.getDay() + 6) % 7));
+  return { ini, fim, grelha };
+}
