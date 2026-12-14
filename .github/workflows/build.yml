@@ -49,8 +49,20 @@ jobs:
       - uses: actions/download-artifact@v5
         with: { name: dist, path: dist }
       - run: npx cap sync android
+      - name: Chave de assinatura fixa (se configurada)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/ponto.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ponto.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem ANDROID_KEYSTORE_BASE64: o APK usa uma chave temporária e não atualiza por cima da versão anterior."
+          fi
       - run: ./gradlew assembleDebug
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk ponto.apk
       - uses: actions/upload-artifact@v5
         with: { name: ponto-apk, path: ponto.apk }
