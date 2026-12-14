@@ -1,0 +1,137 @@
+// Camada de dados. Usa o Supabase quando configurado (.env);
+// caso contrário abre em modo demonstração, com dados guardados só neste dispositivo.
+import { createClient } from '@supabase/supabase-js';
+
+const URL = import.meta.env.VITE_SUPABASE_URL;
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+export const MODO_DEMO = !URL || !KEY;
+
+function erro(e) {
+  if (!e) return;
+  const msg = {
+    'Invalid login credentials': 'Email ou palavra-passe errados.',
+    'User already registered': 'Já existe uma conta com este email.',
+  }[e.message]
+    || (e.message.includes('registos_um_aberto') && 'Já tem uma entrada aberta. Marque a saída primeiro.')
+    || (e.message.includes('registos_check') && 'A saída tem de ser depois da entrada.')
+    || (e.message.includes('obras_nome_key') && 'Essa obra já existe.')
+    || e.message;
+  throw new Error(msg);
+}
+
+function supabaseApi() {
+  const sb = createClient(URL, KEY, { auth: { persistSession: true } });
+  return {
+    async sessao() {
+      const { data } = await sb.auth.getSession();
+      return data.session?.user ?? null;
+    },
+    async entrar(email, pass) {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
+      erro(error); return data.user;
+    },
+    async criarConta(nome, email, pass) {
+      const { data, error } = await sb.auth.signUp({ email, password: pass, options: { data: { nome } } });
+      erro(error);
+      if (!data.session) throw new Error('Conta criada. Confirme o email e depois entre.');
+      return data.user;
+    },
+    async sair() { await sb.auth.signOut(); },
+    async eu(userId) {
+      const { data, error } = await sb.from('trabalhadores').select('*').eq('id', userId).single();
+      erro(error); return data;
+    },
+    async obras() {
+      const { data, error } = await sb.from('obras').select('*').order('nome');
+      erro(error); return data;
+    },
+    async novaObra(nome) {
+      const { data, error } = await sb.from('obras').insert({ nome }).select().single();
+      erro(error); return data;
+    },
+    async arquivarObra(id) {
+      const { error } = await sb.from('obras').update({ ativa: false }).eq('id', id); erro(error);
+    },
+    async aberto(userId) {
+      const { data, error } = await sb.from('registos').select('*')
+        .eq('trabalhador_id', userId).is('saida', null).maybeSingle();
+      erro(error); return data;
+    },
+    async entrada(userId, obraId, quando = new Date()) {
+      const { data, error } = await sb.from('registos')
+        .insert({ trabalhador_id: userId, obra_id: obraId, entrada: quando.toISOString() }).select().single();
+      erro(error); return data;
+    },
+    async saida(id, quando = new Date()) {
+      const { error } = await sb.from('registos').update({ saida: quando.toISOString() }).eq('id', id); erro(error);
+    },
+    async registos(userId, ini, fim) {
+      const { data, error } = await sb.from('registos').select('*')
+        .eq('trabalhador_id', userId).gte('entrada', ini.toISOString()).lt('entrada', fim.toISOString())
+        .order('entrada');
+      erro(error); return data;
+    },
+    async corrigir(id, campos) {
+      const { error } = await sb.from('registos').update(campos).eq('id', id); erro(error);
+    },
+    async apagar(id) {
+      const { error } = await sb.from('registos').delete().eq('id', id); erro(error);
+    },
+  };
+}
+
+// ---- Modo demonstração (localStorage) ----
+function demoApi() {
+  const ler = (k, def) => JSON.parse(localStorage.getItem('ponto.' + k) ?? JSON.stringify(def));
+  const gravar = (k, v) => localStorage.setItem('ponto.' + k, JSON.stringify(v));
+  const id = () => crypto.randomUUID();
+  if (!localStorage.getItem('ponto.obras')) {
+    gravar('obras', [
+      { id: id(), nome: 'Posto Médico Arcos de Valdevez', ativa: true },
+      { id: id(), nome: 'Moradia Ponte de Lima', ativa: true },
+    ]);
+  }
+  return {
+    async sessao() { return ler('sessao', null); },
+    async entrar(email) {
+      const u = ler('contas', []).find((c) => c.email === email);
+      if (!u) throw new Error('Não existe conta com este email (modo demonstração).');
+      gravar('sessao', u); return u;
+    },
+    async criarConta(nome, email) {
+      const contas = ler('contas', []);
+      if (contas.some((c) => c.email === email)) throw new Error('Já existe uma conta com este email.');
+      const u = { id: id(), email, nome, papel: 'trabalhador', ativo: true };
+      gravar('contas', [...contas, u]); gravar('sessao', u); return u;
+    },
+    async sair() { localStorage.removeItem('ponto.sessao'); },
+    async eu(userId) { return ler('contas', []).find((c) => c.id === userId); },
+    async obras() { return ler('obras', []).sort((a, b) => a.nome.localeCompare(b.nome)); },
+    async novaObra(nome) {
+      const obras = ler('obras', []);
+      if (obras.some((o) => o.nome.toLowerCase() === nome.toLowerCase())) throw new Error('Essa obra já existe.');
+      const o = { id: id(), nome, ativa: true }; gravar('obras', [...obras, o]); return o;
+    },
+    async arquivarObra(oid) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ativa: false } : o))); },
+    async aberto(userId) { return ler('registos', []).find((r) => r.trabalhador_id === userId && !r.saida) ?? null; },
+    async entrada(userId, obraId, quando = new Date()) {
+      if (await this.aberto(userId)) throw new Error('Já tem uma entrada aberta.');
+      const r = { id: id(), trabalhador_id: userId, obra_id: obraId, entrada: quando.toISOString(), saida: null, estado: 'pendente' };
+      gravar('registos', [...ler('registos', []), r]); return r;
+    },
+    async saida(rid, quando = new Date()) { await this.corrigir(rid, { saida: quando.toISOString() }); },
+    async registos(userId, ini, fim) {
+      return ler('registos', []).filter((r) => r.trabalhador_id === userId
+        && new Date(r.entrada) >= ini && new Date(r.entrada) < fim);
+    },
+    async corrigir(rid, campos) {
+      if (campos.saida && campos.entrada && new Date(campos.saida) <= new Date(campos.entrada)) {
+        throw new Error('A saída tem de ser depois da entrada.');
+      }
+      gravar('registos', ler('registos', []).map((r) => (r.id === rid ? { ...r, ...campos } : r)));
+    },
+    async apagar(rid) { gravar('registos', ler('registos', []).filter((r) => r.id !== rid)); },
+  };
+}
+
+export const api = MODO_DEMO ? demoApi() : supabaseApi();
