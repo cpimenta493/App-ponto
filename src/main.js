@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const estado = {
   user: null, eu: null, obras: [], aberto: null, registos: [],
-  separador: 'inicio', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()), selecao: null,
+  separador: 'inicio', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()), selecao: null, obraSel: null, obraRef: new Date(),
   msg: '', ocupado: false,
 };
 // Admin: tudo. Responsável: parte de obras (obras e folhas da equipa). Trabalhador: só o seu.
@@ -40,8 +40,11 @@ async function recarregar() {
   const iniPainel = new Date(Math.min(semAtual, mesAtual, hojeIni - 6 * 864e5));
   estado.registosPainel = await api.registos(estado.user.id, iniPainel, amanha);
   if (gestor()) {
-    const [equipa, registosEquipa] = await Promise.all([api.trabalhadores(), api.registosTodos(m.ini, m.fim)]);
-    Object.assign(estado, { equipa, registosEquipa });
+    const mo = mes(estado.obraRef);
+    const [equipa, registosEquipa, regsObras] = await Promise.all([
+      api.trabalhadores(), api.registosTodos(m.ini, m.fim), api.registosTodos(mo.ini, mo.fim),
+    ]);
+    Object.assign(estado, { equipa, registosEquipa, regsObras });
   }
   desenhar();
 }
@@ -666,8 +669,8 @@ function ligarAdmin() {
 }
 
 // ---------- Folha de ponto da equipa (gestores) ----------
-function dialogoEquipa(modo) {
-  const { ini, fim } = semana(new Date());
+function dialogoEquipa(modo, soObra = null, periodo = semana(new Date())) {
+  const { ini, fim } = periodo;
   const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
   $dlg.innerHTML = `
     <form id="fe">
@@ -700,7 +703,7 @@ function dialogoEquipa(modo) {
     for (const r of regs) { if (!grupos.has(r.obra_id)) grupos.set(r.obra_id, []); grupos.get(r.obra_id).push(r); }
     lista.innerHTML = grupos.size ? [...grupos].map(([o, rs]) => {
       const n = new Set(rs.map((r) => r.trabalhador_id)).size;
-      return `<label class="check"><input type="checkbox" name="obra" value="${o}" checked />
+      return `<label class="check"><input type="checkbox" name="obra" value="${o}" ${!soObra || soObra === o ? 'checked' : ''} />
         <span>${esc(nomeObra(o))}<br><small>${n} trabalhador(es)</small></span><strong>${duracao(rs.reduce((s, r) => s + minutos(r), 0))}</strong></label>`;
     }).join('') : '<p class="vazio">Sem registos neste período.</p>';
   };
@@ -732,38 +735,135 @@ function dialogoEquipa(modo) {
 
 // ---------- Obras ----------
 function htmlObras() {
+  return estado.obraSel && estado.obras.some((o) => o.id === estado.obraSel) ? htmlPainelObra() : htmlListaObras();
+}
+function ligarObras() {
+  return estado.obraSel && estado.obras.some((o) => o.id === estado.obraSel) ? ligarPainelObra() : ligarListaObras();
+}
+const nomeTrab = (id) => (estado.equipa ?? []).find((t) => t.id === id)?.nome ?? '(sem nome)';
+function cabMesObras() {
+  const m = mes(estado.obraRef);
+  return `
+    <div class="semana-cab">
+      <button class="btn pequeno" id="obMesAnt" aria-label="Mês anterior">‹</button>
+      <h2>${NOMES_MES[m.ini.getMonth()]} ${m.ini.getFullYear()}</h2>
+      <button class="btn pequeno" id="obMesSeg" aria-label="Mês seguinte">›</button>
+    </div>`;
+}
+function ligarMesObras() {
+  const mudar = (n) => { const r = estado.obraRef; estado.obraRef = new Date(r.getFullYear(), r.getMonth() + n, 1); acao(async () => {}); };
+  document.getElementById('obMesAnt').onclick = () => mudar(-1);
+  document.getElementById('obMesSeg').onclick = () => mudar(1);
+}
+
+// Lista de obras: escolher em que obra trabalhar
+function htmlListaObras() {
+  const regs = estado.regsObras ?? [];
+  const cartoes = estado.obras.filter((o) => o.ativa).map((o) => {
+    const ro = regs.filter((r) => r.obra_id === o.id);
+    const min = ro.reduce((s, r) => s + minutos(r), 0);
+    const pessoas = new Set(ro.map((r) => r.trabalhador_id)).size;
+    const ultimo = ro.reduce((u, r) => (!u || new Date(r.entrada) > new Date(u.entrada) ? r : u), null);
+    return `
+      <button class="cartao-obra" data-abrir="${o.id}">
+        <span class="co-faixa" style="background:${corObra(o.id)}"></span>
+        <span class="co-nome">${esc(o.nome)}</span>
+        <span class="co-dados"><strong>${duracao(min)}</strong> · ${pessoas} ${pessoas === 1 ? 'pessoa' : 'pessoas'}</span>
+        <span class="co-ult">${ultimo ? `Último registo: ${dataLonga(ultimo.entrada).replace(/ \d{4}$/, '')}` : 'Sem registos neste mês'}</span>
+      </button>`;
+  }).join('');
   return `
     ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
     <section class="cartao">
-      <h2>Folha de ponto da equipa</h2>
-      <p class="ajuda">Um PDF por obra com todos os trabalhadores, cada um com o seu extrato.</p>
-      <div class="exportar">
-        <button class="btn" data-equipa="descarregar">Exportar PDF</button>
-        <button class="btn whatsapp" data-equipa="partilhar">Partilhar no WhatsApp</button>
-      </div>
+      ${cabMesObras()}
+      <p class="ajuda">Escolha a obra em que quer trabalhar.</p>
     </section>
+    <section class="grelha-obras">${cartoes || '<p class="vazio">Ainda não há obras.</p>'}</section>
     <section class="cartao">
       <form id="fo" class="linha-form">
         <input name="nome" placeholder="Nome da obra nova" required />
         <button class="btn primario">Adicionar</button>
       </form>
     </section>
-    <section>
-      ${estado.obras.filter((o) => o.ativa).map((o) => `
-        <div class="obra-item"><span>${esc(o.nome)}</span>
-          <button class="btn pequeno" data-arq="${o.id}">Arquivar</button></div>`).join('') || '<p class="vazio">Sem obras.</p>'}
+    <section class="cartao">
+      <h2>Folha de ponto da equipa</h2>
+      <p class="ajuda">Um PDF por obra com o extrato de cada trabalhador.</p>
+      <div class="exportar">
+        <button class="btn" data-equipa="descarregar">Exportar PDF</button>
+        <button class="btn whatsapp" data-equipa="partilhar">Partilhar no WhatsApp</button>
+      </div>
     </section>`;
 }
-function ligarObras() {
+function ligarListaObras() {
+  ligarMesObras();
+  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; desenhar(); window.scrollTo(0, 0); }; });
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
   document.getElementById('fo').onsubmit = (ev) => {
     ev.preventDefault();
     const nome = new FormData(ev.target).get('nome').trim();
     acao(() => api.novaObra(nome));
   };
-  $app.querySelectorAll('[data-arq]').forEach((b) => {
-    b.onclick = () => { if (confirm('Arquivar esta obra? Deixa de aparecer na lista, mas os registos mantêm-se.')) acao(() => api.arquivarObra(b.dataset.arq)); };
-  });
+}
+
+// Painel de uma obra (preparado para receber material e fases de obra)
+function htmlPainelObra() {
+  const o = estado.obras.find((x) => x.id === estado.obraSel);
+  const regs = (estado.regsObras ?? []).filter((r) => r.obra_id === o.id);
+  const min = regs.reduce((s, r) => s + minutos(r), 0);
+  const porTrab = new Map();
+  for (const r of regs) porTrab.set(r.trabalhador_id, (porTrab.get(r.trabalhador_id) ?? 0) + minutos(r));
+  const dias = new Set(regs.map((r) => chaveDia(r.entrada))).size;
+  const max = Math.max(1, ...porTrab.values());
+  const equipa = [...porTrab].sort((a, b) => b[1] - a[1]).map(([t, m]) => `
+    <div class="barra-obra">
+      <div class="bo-rot"><span></span><span class="bo-nome">${esc(nomeTrab(t))}</span><strong>${duracao(m)}</strong></div>
+      <div class="bo-trilho"><div class="bo-fill" style="width:${(m / max) * 100}%;background:${corObra(o.id)}"></div></div>
+    </div>`).join('');
+  const recentes = [...regs].sort((a, b) => new Date(b.entrada) - new Date(a.entrada)).slice(0, 8).map((r) => `
+    <div class="linha-simples"><span>${dataLonga(r.entrada).replace(/ \d{4}$/, '')}</span><span>${esc(nomeTrab(r.trabalhador_id))}</span><span class="dur">${hora(r.entrada)}–${r.saida ? hora(r.saida) : '…'}</span></div>`).join('');
+  return `
+    ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    <button class="ligacao voltar" id="obVoltar">‹ Todas as obras</button>
+    <section class="cab-obra" style="border-left-color:${corObra(o.id)}">
+      <h1>${esc(o.nome)}</h1>
+      <div class="botoes-esq">
+        <button class="btn pequeno" id="obRenomear">Mudar nome</button>
+        <button class="btn pequeno" id="obArquivar">Arquivar</button>
+      </div>
+    </section>
+    <section class="cartao">${cabMesObras()}</section>
+    <section class="kpis">
+      <div class="kpi"><span class="kpi-val">${duracao(min)}</span><span class="kpi-rot">Horas no mês</span></div>
+      <div class="kpi"><span class="kpi-val">${porTrab.size}</span><span class="kpi-rot">Pessoas a trabalhar</span></div>
+      <div class="kpi"><span class="kpi-val">${dias}</span><span class="kpi-rot">Dias com trabalho</span></div>
+      <div class="kpi"><span class="kpi-val">${porTrab.size ? duracao(Math.round(min / porTrab.size)) : '--'}</span><span class="kpi-rot">Média por pessoa</span></div>
+    </section>
+    <section class="cartao">
+      <h2>Ponto · equipa nesta obra</h2>
+      ${equipa || '<p class="vazio">Sem registos neste mês.</p>'}
+      <div class="exportar">
+        <button class="btn" data-equipa="descarregar">Folha da equipa (PDF)</button>
+        <button class="btn whatsapp" data-equipa="partilhar">WhatsApp</button>
+      </div>
+    </section>
+    ${recentes ? `<section class="cartao"><h2>Registos recentes</h2>${recentes}</section>` : ''}
+    <section class="cartao em-breve"><h2>Material</h2><p class="ajuda">Entradas, saídas e stock de material desta obra. Em breve.</p></section>
+    <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases, percentagem concluída, datas e fotos. Em breve.</p></section>`;
+}
+function ligarPainelObra() {
+  const o = estado.obras.find((x) => x.id === estado.obraSel);
+  ligarMesObras();
+  document.getElementById('obVoltar').onclick = () => { estado.obraSel = null; desenhar(); };
+  $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa, o.id, mes(estado.obraRef)); });
+  document.getElementById('obRenomear').onclick = () => {
+    const nome = prompt('Novo nome da obra:', o.nome);
+    if (nome && nome.trim() && nome.trim() !== o.nome) acao(() => api.renomearObra(o.id, nome.trim()));
+  };
+  document.getElementById('obArquivar').onclick = () => {
+    if (confirm('Arquivar esta obra? Deixa de aparecer na lista, mas os registos mantêm-se.')) {
+      acao(async () => { await api.arquivarObra(o.id); estado.obraSel = null; });
+    }
+  };
 }
 
 reagendar().catch(() => {});

@@ -49,6 +49,9 @@ function supabaseApi() {
       const { data, error } = await sb.from('obras').insert({ nome }).select().single();
       erro(error); return data;
     },
+    async renomearObra(id, nome) {
+      const { error } = await sb.from('obras').update({ nome }).eq('id', id); erro(error);
+    },
     async arquivarObra(id) {
       const { error } = await sb.from('obras').update({ ativa: false }).eq('id', id); erro(error);
     },
@@ -135,6 +138,7 @@ function demoApi() {
       if (obras.some((o) => o.nome.toLowerCase() === nome.toLowerCase())) throw new Error('Essa obra já existe.');
       const o = { id: id(), nome, ativa: true }; gravar('obras', [...obras, o]); return o;
     },
+    async renomearObra(oid, nome) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, nome } : o))); },
     async arquivarObra(oid) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ativa: false } : o))); },
     async aberto(userId) { return ler('registos', []).find((r) => r.trabalhador_id === userId && !r.saida) ?? null; },
     async entrada(userId, obraId, quando = new Date()) {
