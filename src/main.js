@@ -45,6 +45,10 @@ async function recarregar() {
       api.trabalhadores(), api.registosTodos(m.ini, m.fim), api.registosTodos(mo.ini, mo.fim),
     ]);
     Object.assign(estado, { equipa, registosEquipa, regsObras });
+  } else {
+    // Trabalhador: na aba Obras só vê os seus próprios registos
+    const mo = mes(estado.obraRef);
+    estado.regsObras = await api.registos(estado.user.id, mo.ini, mo.fim);
   }
   desenhar();
 }
@@ -90,7 +94,7 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
 
 // ---------- Ecrã principal ----------
 function desenhar() {
-  if ((estado.separador === 'obras' && !gestor()) || (estado.separador === 'admin' && !estado.eu?.admin)) estado.separador = 'inicio';
+  if ((estado.separador === 'admin' && !estado.eu?.admin)) estado.separador = 'inicio';
   $app.innerHTML = `
     <header>
       <div><strong>${esc(estado.eu?.nome)}</strong><small>${estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}${estado.eu?.admin ? ' · Administrador' : ''}</small></div>
@@ -100,7 +104,7 @@ function desenhar() {
     <nav>
       <button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
-      ${gestor() ? `<button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>` : ''}
+      <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
       ${estado.eu?.admin ? `<button data-sep="admin" class="${estado.separador === 'admin' ? 'ativo' : ''}">Admin</button>` : ''}
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
@@ -228,8 +232,8 @@ function registarDia(data = chaveDia(new Date())) {
 }
 
 // ---------- Folha de ponto em PDF (uma por obra) ----------
-function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }) {
-  const { ini, fim } = semana(new Date(`${estado.diaSel}T12:00`));
+function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }, periodo = null, soObra = null) {
+  const { ini, fim } = periodo ?? semana(new Date(`${estado.diaSel}T12:00`));
   const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
   $dlg.innerHTML = `
     <form id="fp">
@@ -259,7 +263,7 @@ function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }) {
     grupos = new Map();
     for (const r of regs) { if (!grupos.has(r.obra_id)) grupos.set(r.obra_id, []); grupos.get(r.obra_id).push(r); }
     lista.innerHTML = grupos.size ? [...grupos].map(([o, rs]) => `
-      <label class="check"><input type="checkbox" name="obra" value="${o}" checked />
+      <label class="check"><input type="checkbox" name="obra" value="${o}" ${!soObra || soObra === o ? 'checked' : ''} />
         <span>${esc(nomeObra(o))}</span><strong>${duracao(rs.reduce((s, r) => s + minutos(r), 0))}</strong></label>`).join('')
       : '<p class="vazio">Sem registos neste período.</p>';
   };
@@ -768,7 +772,7 @@ function htmlListaObras() {
       <button class="cartao-obra" data-abrir="${o.id}">
         <span class="co-faixa" style="background:${corObra(o.id)}"></span>
         <span class="co-nome">${esc(o.nome)}</span>
-        <span class="co-dados"><strong>${duracao(min)}</strong> · ${pessoas} ${pessoas === 1 ? 'pessoa' : 'pessoas'}</span>
+        <span class="co-dados"><strong>${duracao(min)}</strong>${gestor() ? ` · ${pessoas} ${pessoas === 1 ? 'pessoa' : 'pessoas'}` : ' (as minhas horas)'}</span>
         <span class="co-ult">${ultimo ? `Último registo: ${dataLonga(ultimo.entrada).replace(/ \d{4}$/, '')}` : 'Sem registos neste mês'}</span>
       </button>`;
   }).join('');
@@ -779,7 +783,7 @@ function htmlListaObras() {
       <p class="ajuda">Escolha a obra em que quer trabalhar.</p>
     </section>
     <section class="grelha-obras">${cartoes || '<p class="vazio">Ainda não há obras.</p>'}</section>
-    <section class="cartao">
+    ${gestor() ? `<section class="cartao">
       <form id="fo" class="linha-form">
         <input name="nome" placeholder="Nome da obra nova" required />
         <button class="btn primario">Adicionar</button>
@@ -792,22 +796,55 @@ function htmlListaObras() {
         <button class="btn" data-equipa="descarregar">Exportar PDF</button>
         <button class="btn whatsapp" data-equipa="partilhar">Partilhar no WhatsApp</button>
       </div>
-    </section>`;
+    </section>` : ''}`;
 }
 function ligarListaObras() {
   ligarMesObras();
   $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; desenhar(); window.scrollTo(0, 0); }; });
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
-  document.getElementById('fo').onsubmit = (ev) => {
+  const fo = document.getElementById('fo');
+  if (fo) fo.onsubmit = (ev) => {
     ev.preventDefault();
     const nome = new FormData(ev.target).get('nome').trim();
     acao(() => api.novaObra(nome));
   };
 }
 
+// Painel da obra visto por um trabalhador: só os seus dados
+function htmlPainelObraTrabalhador(o) {
+  const regs = (estado.regsObras ?? []).filter((r) => r.obra_id === o.id);
+  const min = regs.reduce((s, r) => s + minutos(r), 0);
+  const dias = porDia(regs);
+  const lista = [...dias].reverse().slice(0, 10).map((d) => `
+    <div class="dia-mini">
+      <div class="dm-cab"><span>${dataLonga(d.data).replace(/ \d{4}$/, '')}</span><strong>${duracao(d.total)}</strong></div>
+      ${d.registos.map((r) => `<button class="linha" data-reg="${r.id}"><span class="horas">${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span><span></span><span class="dur">${duracao(minutos(r))}</span></button>`).join('')}
+    </div>`).join('');
+  return `
+    ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    <button class="ligacao voltar" id="obVoltar">‹ Todas as obras</button>
+    <section class="cab-obra" style="border-left-color:${corObra(o.id)}"><h1>${esc(o.nome)}</h1></section>
+    <section class="cartao">${cabMesObras()}</section>
+    <section class="kpis">
+      <div class="kpi"><span class="kpi-val">${duracao(min)}</span><span class="kpi-rot">As minhas horas no mês</span></div>
+      <div class="kpi"><span class="kpi-val">${dias.length}</span><span class="kpi-rot">Dias que trabalhei aqui</span></div>
+    </section>
+    <section class="cartao">
+      <h2>Os meus registos nesta obra</h2>
+      ${lista || '<p class="vazio">Sem registos neste mês.</p>'}
+      <div class="exportar">
+        <button class="btn" data-meu="descarregar">A minha folha (PDF)</button>
+        <button class="btn whatsapp" data-meu="partilhar">WhatsApp</button>
+      </div>
+    </section>
+    <section class="cartao em-breve"><h2>Material</h2><p class="ajuda">Material desta obra. Em breve.</p></section>
+    <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases e progresso desta obra. Em breve.</p></section>`;
+}
+
 // Painel de uma obra (preparado para receber material e fases de obra)
 function htmlPainelObra() {
   const o = estado.obras.find((x) => x.id === estado.obraSel);
+  if (!gestor()) return htmlPainelObraTrabalhador(o);
   const regs = (estado.regsObras ?? []).filter((r) => r.obra_id === o.id);
   const min = regs.reduce((s, r) => s + minutos(r), 0);
   const porTrab = new Map();
@@ -854,6 +891,12 @@ function ligarPainelObra() {
   const o = estado.obras.find((x) => x.id === estado.obraSel);
   ligarMesObras();
   document.getElementById('obVoltar').onclick = () => { estado.obraSel = null; desenhar(); };
+  if (!gestor()) {
+    // PDF/WhatsApp só com as minhas horas desta obra
+    $app.querySelectorAll('[data-meu]').forEach((b) => { b.onclick = () => dialogoPdf(b.dataset.meu, undefined, mes(estado.obraRef), o.id); });
+    $app.querySelectorAll('[data-reg]').forEach((b) => { b.onclick = () => editar(estado.regsObras.find((r) => r.id === b.dataset.reg)); });
+    return;
+  }
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa, o.id, mes(estado.obraRef)); });
   document.getElementById('obRenomear').onclick = () => {
     const nome = prompt('Novo nome da obra:', o.nome);
