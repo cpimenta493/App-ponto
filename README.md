@@ -30,8 +30,7 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 
 1. **Supabase:** criar projeto em supabase.com (região UE), abrir *SQL Editor*, colar `supabase/schema.sql` e correr.
    Em *Authentication > Sign In / Providers > Email*, desligar "Confirm email" se não quiser confirmação por email.
-2. **GitHub:** no repositório, *Settings > Secrets and variables > Actions*, criar
-   `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (Supabase: *Project Settings > API*).
+2. O URL e a chave pública do Supabase estão em `.env.production`.
 3. *Settings > Pages > Source*: **GitHub Actions**.
 4. Cada push para `main` publica a web app e põe o `ponto.apk` em *Releases*.
 
