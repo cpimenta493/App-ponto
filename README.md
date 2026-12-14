@@ -33,7 +33,8 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
    Em *Authentication > Sign In / Providers > Email*, desligar "Confirm email" se não quiser confirmação por email.
 2. O URL e a chave pública do Supabase estão em `.env.production`.
 3. *Settings > Pages > Source*: **GitHub Actions**.
-4. Cada push para `main` publica a web app e põe o `ponto.apk` em *Releases*.
+4. Segredos do APK (*Settings > Secrets and variables > Actions*): `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`. Com eles, todas as versões têm a mesma assinatura e atualizam por cima.
+5. Cada push para `main` publica a web app e põe o `ponto.apk` em *Releases*.
 
 ## Desenvolvimento
 
