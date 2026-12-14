@@ -45,7 +45,6 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: android-actions/setup-android@v3
       - run: npm ci
       - uses: actions/download-artifact@v5
         with: { name: dist, path: dist }
