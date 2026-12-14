@@ -49,6 +49,25 @@ function supabaseApi() {
       const { data, error } = await sb.from('obras').insert({ nome }).select().single();
       erro(error); return data;
     },
+    // ---- Material (partilhado por todos) ----
+    async materiais(obraId) {
+      const { data, error } = await sb.from('materiais').select('*').eq('obra_id', obraId).order('nome');
+      erro(error); return data;
+    },
+    async movimentos(obraId) {
+      const { data, error } = await sb.from('movimentos_material').select('*').eq('obra_id', obraId).order('data', { ascending: false });
+      erro(error); return data;
+    },
+    async novoMaterial(m) {
+      const { data, error } = await sb.from('materiais').insert(m).select().single();
+      if (error?.message.includes('materiais_obra_id_nome_key')) throw new Error('Já existe um material com esse nome nesta obra.');
+      erro(error); return data;
+    },
+    async editarMaterial(id, campos) { const { error } = await sb.from('materiais').update(campos).eq('id', id); erro(error); },
+    async apagarMaterial(id) { const { error } = await sb.from('materiais').delete().eq('id', id); erro(error); },
+    async novoMovimento(m) { const { error } = await sb.from('movimentos_material').insert(m); erro(error); },
+    async editarMovimento(id, campos) { const { error } = await sb.from('movimentos_material').update(campos).eq('id', id); erro(error); },
+    async apagarMovimento(id) { const { error } = await sb.from('movimentos_material').delete().eq('id', id); erro(error); },
     async renomearObra(id, nome) {
       const { error } = await sb.from('obras').update({ nome }).eq('id', id); erro(error);
     },
@@ -138,6 +157,27 @@ function demoApi() {
       if (obras.some((o) => o.nome.toLowerCase() === nome.toLowerCase())) throw new Error('Essa obra já existe.');
       const o = { id: id(), nome, ativa: true }; gravar('obras', [...obras, o]); return o;
     },
+    async materiais(obraId) { return ler('materiais', []).filter((m) => m.obra_id === obraId).sort((a, b) => a.nome.localeCompare(b.nome)); },
+    async movimentos(obraId) { return ler('movimentos', []).filter((m) => m.obra_id === obraId).sort((a, b) => new Date(b.data) - new Date(a.data)); },
+    async novoMaterial(m) {
+      const lista = ler('materiais', []);
+      if (lista.some((x) => x.obra_id === m.obra_id && x.nome.toLowerCase() === m.nome.toLowerCase())) throw new Error('Já existe um material com esse nome nesta obra.');
+      const novo = { id: id(), criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString(), ...m };
+      gravar('materiais', [...lista, novo]); return novo;
+    },
+    async editarMaterial(mid, campos) { gravar('materiais', ler('materiais', []).map((m) => (m.id === mid ? { ...m, ...campos } : m))); },
+    async apagarMaterial(mid) {
+      gravar('materiais', ler('materiais', []).filter((m) => m.id !== mid));
+      gravar('movimentos', ler('movimentos', []).filter((m) => m.material_id !== mid));
+    },
+    async novoMovimento(m) {
+      gravar('movimentos', [...ler('movimentos', []), { id: id(), data: new Date().toISOString(), criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString(), ...m }]);
+    },
+    async editarMovimento(mid, campos) {
+      const quem = ler('sessao', {}).id;
+      gravar('movimentos', ler('movimentos', []).map((m) => (m.id === mid ? { ...m, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : m)));
+    },
+    async apagarMovimento(mid) { gravar('movimentos', ler('movimentos', []).filter((m) => m.id !== mid)); },
     async renomearObra(oid, nome) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, nome } : o))); },
     async arquivarObra(oid) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ativa: false } : o))); },
     async aberto(userId) { return ler('registos', []).find((r) => r.trabalhador_id === userId && !r.saida) ?? null; },

@@ -151,3 +151,18 @@ nav button { padding: 12px 6px; font-size: .88rem; flex: 1 0 auto; white-space: 
 .dia-mini { border-top: 1px solid var(--linha); padding-top: 6px; }
 .dm-cab { display: flex; justify-content: space-between; font-size: .9rem; color: #444; }
 .dia-mini .linha { border-top: 0; padding: 4px 0; }
+.sec-cab { display: flex; justify-content: space-between; align-items: center; }
+.mat-linha { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linha); }
+.mat-nome { display: grid; text-align: left; border: 0; background: none; font: inherit; padding: 0; cursor: pointer; min-width: 0; }
+.mat-nome strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-nome span { font-size: .85rem; color: #555; font-variant-numeric: tabular-nums; }
+.mat-nome .negativo { color: var(--vermelho); font-weight: 600; }
+.btn.mov-ent { color: var(--verde); border-color: var(--verde); }
+.btn.mov-sai { color: var(--vermelho); border-color: var(--vermelho); }
+h3.sub { margin: 8px 0 0; font-size: .9rem; color: #555; }
+.linha-mov { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid var(--linha);
+  background: none; font: inherit; font-size: .9rem; text-align: left; cursor: pointer; align-items: center; }
+.linha-mov .entrada { color: var(--verde); font-weight: 600; }
+.linha-mov .saida { color: var(--vermelho); font-weight: 600; }
+.linha-mov small { color: #666; }
+.historico { max-height: 40vh; overflow-y: auto; }

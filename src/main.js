@@ -48,7 +48,13 @@ async function recarregar() {
   } else {
     // Trabalhador: na aba Obras só vê os seus próprios registos
     const mo = mes(estado.obraRef);
-    estado.regsObras = await api.registos(estado.user.id, mo.ini, mo.fim);
+    const [regsObras, equipa] = await Promise.all([api.registos(estado.user.id, mo.ini, mo.fim), api.trabalhadores()]);
+    Object.assign(estado, { regsObras, equipa }); // nomes da equipa: só para mostrar quem registou material
+  }
+  // Material da obra aberta (dados partilhados)
+  if (estado.obraSel) {
+    const [materiais, movimentos] = await Promise.all([api.materiais(estado.obraSel), api.movimentos(estado.obraSel)]);
+    estado.mat = { materiais, movimentos };
   }
   desenhar();
 }
@@ -109,7 +115,7 @@ function desenhar() {
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
-  document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); estado.user = null; });
+  document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
   ({ inicio: ligarInicio, calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
 }
@@ -800,13 +806,173 @@ function htmlListaObras() {
 }
 function ligarListaObras() {
   ligarMesObras();
-  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; desenhar(); window.scrollTo(0, 0); }; });
+  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; estado.mat = null; acao(async () => {}); window.scrollTo(0, 0); }; });
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
   const fo = document.getElementById('fo');
   if (fo) fo.onsubmit = (ev) => {
     ev.preventDefault();
     const nome = new FormData(ev.target).get('nome').trim();
     acao(() => api.novaObra(nome));
+  };
+}
+
+// ---------- Material da obra (partilhado: todos veem e editam) ----------
+const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 't', 'L', 'saco', 'rolo', 'caixa', 'palete'];
+const fmtQtd = (n) => Number(n).toLocaleString('pt-PT', { maximumFractionDigits: 2 });
+function stock(materialId) {
+  return (estado.mat?.movimentos ?? []).filter((m) => m.material_id === materialId)
+    .reduce((s, m) => s + (m.tipo === 'entrada' ? 1 : -1) * Number(m.quantidade), 0);
+}
+function htmlMaterial(o) {
+  if (!estado.mat) return '<section class="cartao"><h2>Material</h2><p class="vazio">A carregar…</p></section>';
+  const { materiais, movimentos } = estado.mat;
+  const nomeMat = (id) => materiais.find((m) => m.id === id)?.nome ?? '?';
+  const linhas = materiais.map((m) => {
+    const st = stock(m.id);
+    return `
+      <div class="mat-linha">
+        <button class="mat-nome" data-mat="${m.id}"><strong>${esc(m.nome)}</strong><span class="${st < 0 ? 'negativo' : ''}">${st < 0 ? '⚠ ' : ''}Stock: ${fmtQtd(st)} ${esc(m.unidade)}</span></button>
+        <button class="btn pequeno mov-ent" data-mov="entrada" data-m="${m.id}" aria-label="Entrada de ${esc(m.nome)}">+ Entrada</button>
+        <button class="btn pequeno mov-sai" data-mov="saida" data-m="${m.id}" aria-label="Saída de ${esc(m.nome)}">− Saída</button>
+      </div>`;
+  }).join('');
+  const ultimos = movimentos.slice(0, 6).map((m) => `
+    <button class="linha-mov" data-editmov="${m.id}">
+      <span>${dataLonga(m.data).replace(/ \d{4}$/, '')}</span>
+      <span class="${m.tipo}">${m.tipo === 'entrada' ? '+' : '−'}${fmtQtd(m.quantidade)} ${esc(materiais.find((x) => x.id === m.material_id)?.unidade ?? '')} ${esc(nomeMat(m.material_id))}</span>
+      <small>${esc(nomeTrab(m.criado_por))}</small>
+    </button>`).join('');
+  return `
+    <section class="cartao">
+      <div class="sec-cab"><h2>Material</h2><button class="btn pequeno primario" id="matNovo">+ Material</button></div>
+      ${linhas || '<p class="vazio">Ainda não há material nesta obra.</p>'}
+      ${ultimos ? `<h3 class="sub">Últimos movimentos</h3>${ultimos}` : ''}
+      <p class="ajuda">Material partilhado: todos veem e podem editar. Cada movimento guarda quem o registou.</p>
+    </section>`;
+}
+function ligarMaterial(o) {
+  const novo = document.getElementById('matNovo');
+  if (!novo) return;
+  novo.onclick = () => dialogoNovoMaterial(o);
+  $app.querySelectorAll('[data-mov]').forEach((b) => {
+    b.onclick = () => dialogoMovimento(o, estado.mat.materiais.find((m) => m.id === b.dataset.m), b.dataset.mov);
+  });
+  $app.querySelectorAll('[data-mat]').forEach((b) => {
+    b.onclick = () => dialogoHistorico(o, estado.mat.materiais.find((m) => m.id === b.dataset.mat));
+  });
+  $app.querySelectorAll('[data-editmov]').forEach((b) => {
+    b.onclick = () => {
+      const mv = estado.mat.movimentos.find((m) => m.id === b.dataset.editmov);
+      dialogoMovimento(o, estado.mat.materiais.find((m) => m.id === mv.material_id), mv.tipo, mv);
+    };
+  });
+}
+function dialogoNovoMaterial(o) {
+  $dlg.innerHTML = `
+    <form id="fm">
+      <h2>Novo material · ${esc(o.nome)}</h2>
+      <label>Nome<input name="nome" required placeholder="ex.: Cimento 25 kg" /></label>
+      <div class="horario">
+        <label>Unidade<select name="unidade">${UNIDADES.map((u) => `<option>${u}</option>`).join('')}</select></label>
+        <label>Quantidade que entrou (opcional)<input name="qtd" type="number" min="0" step="0.01" inputmode="decimal" /></label>
+      </div>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn primario">Guardar</button></div>
+    </form>`;
+  $dlg.showModal();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  document.getElementById('fm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    try {
+      const m = await api.novoMaterial({ obra_id: o.id, nome: f.nome.trim(), unidade: f.unidade });
+      if (Number(f.qtd) > 0) await api.novoMovimento({ material_id: m.id, obra_id: o.id, tipo: 'entrada', quantidade: Number(f.qtd) });
+      $dlg.close(); acao(async () => {});
+    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+  };
+}
+function dialogoMovimento(o, mat, tipo, mv = null) {
+  const hoje = chaveDia(new Date());
+  $dlg.innerHTML = `
+    <form id="fmv">
+      <h2>${mv ? 'Editar movimento' : tipo === 'entrada' ? 'Entrada de material' : 'Saída de material'}</h2>
+      <p class="ajuda">${esc(mat.nome)} · stock atual ${fmtQtd(stock(mat.id))} ${esc(mat.unidade)}</p>
+      ${mv ? `<label>Tipo<select name="tipo"><option value="entrada" ${tipo === 'entrada' ? 'selected' : ''}>Entrada</option><option value="saida" ${tipo === 'saida' ? 'selected' : ''}>Saída</option></select></label>` : `<input type="hidden" name="tipo" value="${tipo}" />`}
+      <div class="horario">
+        <label>Quantidade (${esc(mat.unidade)})<input name="qtd" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${mv ? mv.quantidade : ''}" /></label>
+        <label>Data<input name="data" type="date" required value="${mv ? chaveDia(mv.data) : hoje}" /></label>
+      </div>
+      <label>Nota (opcional)<input name="nota" value="${esc(mv?.nota ?? '')}" placeholder="${tipo === 'entrada' ? 'ex.: fornecedor, guia' : 'ex.: para a laje do 1.º piso'}" /></label>
+      ${mv ? `<p class="ajuda">Registado por ${esc(nomeTrab(mv.criado_por))}${mv.alterado_por ? ` · alterado por ${esc(nomeTrab(mv.alterado_por))}` : ''}</p>` : ''}
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes">
+        ${mv ? '<button type="button" class="btn perigo" id="apagarMov">Apagar</button>' : ''}
+        <button type="button" class="btn" id="cancelar">Cancelar</button>
+        <button class="btn primario">Guardar</button>
+      </div>
+    </form>`;
+  $dlg.showModal();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  const ap = document.getElementById('apagarMov');
+  if (ap) ap.onclick = () => { if (confirm('Apagar este movimento?')) { $dlg.close(); acao(() => api.apagarMovimento(mv.id)); } };
+  document.getElementById('fmv').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const qtd = Number(f.qtd);
+    try {
+      if (!(qtd > 0)) throw new Error('Indique uma quantidade maior que zero.');
+      // Hoje: hora atual; outro dia: meio-dia (para ordenar sem depender do fuso)
+      const data = f.data === hoje ? new Date() : new Date(`${f.data}T12:00`);
+      const campos = { tipo: f.tipo, quantidade: qtd, data: data.toISOString(), nota: f.nota.trim() || null };
+      if (mv) await api.editarMovimento(mv.id, campos);
+      else await api.novoMovimento({ material_id: mat.id, obra_id: o.id, ...campos });
+      $dlg.close(); acao(async () => {});
+    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+  };
+}
+function dialogoHistorico(o, mat) {
+  const movs = estado.mat.movimentos.filter((m) => m.material_id === mat.id);
+  const tot = (t) => movs.filter((m) => m.tipo === t).reduce((s, m) => s + Number(m.quantidade), 0);
+  $dlg.innerHTML = `
+    <form id="fh">
+      <h2>${esc(mat.nome)}</h2>
+      <div class="kpis">
+        <div class="kpi"><span class="kpi-val">${fmtQtd(stock(mat.id))}</span><span class="kpi-rot">Stock (${esc(mat.unidade)})</span></div>
+        <div class="kpi"><span class="kpi-val">${fmtQtd(tot('saida'))}</span><span class="kpi-rot">Saídas (de ${fmtQtd(tot('entrada'))} entradas)</span></div>
+      </div>
+      <div class="historico">
+        ${movs.map((m) => `
+          <button type="button" class="linha-mov" data-h="${m.id}">
+            <span>${dataLonga(m.data).replace(/ \d{4}$/, '')}</span>
+            <span class="${m.tipo}">${m.tipo === 'entrada' ? '+' : '−'}${fmtQtd(m.quantidade)}${m.nota ? ` · ${esc(m.nota)}` : ''}</span>
+            <small>${esc(nomeTrab(m.criado_por))}</small>
+          </button>`).join('') || '<p class="vazio">Sem movimentos.</p>'}
+      </div>
+      <details><summary>Editar material</summary>
+        <div class="horario">
+          <label>Nome<input name="nome" value="${esc(mat.nome)}" required /></label>
+          <label>Unidade<select name="unidade">${UNIDADES.map((u) => `<option ${u === mat.unidade ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+        </div>
+        <div class="botoes"><button type="button" class="btn perigo" id="apagarMat">Apagar material</button><button class="btn primario">Guardar</button></div>
+      </details>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes"><button type="button" class="btn" id="cancelar">Fechar</button></div>
+    </form>`;
+  $dlg.showModal();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  $dlg.querySelectorAll('[data-h]').forEach((b) => {
+    b.onclick = () => { const mv = movs.find((m) => m.id === b.dataset.h); $dlg.close(); dialogoMovimento(o, mat, mv.tipo, mv); };
+  });
+  document.getElementById('apagarMat').onclick = () => {
+    if (confirm(`Apagar "${mat.nome}" e todos os seus movimentos?`)) { $dlg.close(); acao(() => api.apagarMaterial(mat.id)); }
+  };
+  document.getElementById('fh').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    try {
+      await api.editarMaterial(mat.id, { nome: f.nome.trim(), unidade: f.unidade });
+      $dlg.close(); acao(async () => {});
+    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
   };
 }
 
@@ -837,7 +1003,7 @@ function htmlPainelObraTrabalhador(o) {
         <button class="btn whatsapp" data-meu="partilhar">WhatsApp</button>
       </div>
     </section>
-    <section class="cartao em-breve"><h2>Material</h2><p class="ajuda">Material desta obra. Em breve.</p></section>
+    ${htmlMaterial(o)}
     <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases e progresso desta obra. Em breve.</p></section>`;
 }
 
@@ -884,13 +1050,14 @@ function htmlPainelObra() {
       </div>
     </section>
     ${recentes ? `<section class="cartao"><h2>Registos recentes</h2>${recentes}</section>` : ''}
-    <section class="cartao em-breve"><h2>Material</h2><p class="ajuda">Entradas, saídas e stock de material desta obra. Em breve.</p></section>
+    ${htmlMaterial(o)}
     <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases, percentagem concluída, datas e fotos. Em breve.</p></section>`;
 }
 function ligarPainelObra() {
   const o = estado.obras.find((x) => x.id === estado.obraSel);
   ligarMesObras();
   document.getElementById('obVoltar').onclick = () => { estado.obraSel = null; desenhar(); };
+  ligarMaterial(o);
   if (!gestor()) {
     // PDF/WhatsApp só com as minhas horas desta obra
     $app.querySelectorAll('[data-meu]').forEach((b) => { b.onclick = () => dialogoPdf(b.dataset.meu, undefined, mes(estado.obraRef), o.id); });
