@@ -77,3 +77,12 @@ label.check input { width: auto; }
 .lista-obras label.check { display: grid; grid-template-columns: auto 1fr auto; padding: 8px 0; border-top: 1px solid var(--linha); color: #1b2733; }
 .erro.ok { color: var(--verde); }
 .acoes { display: grid; gap: 8px; }
+.lista-horas { display: grid; gap: 8px; margin-bottom: 8px; }
+.hora-item { display: flex; gap: 8px; align-items: center; }
+.dias-semana { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dia-chip { display: block; }
+.dia-chip input { position: absolute; opacity: 0; width: 0; }
+.dia-chip span { display: block; text-align: center; padding: 10px 0; border: 1px solid #c5ced8; border-radius: 8px; background: #fff; }
+.dia-chip input:checked + span { background: var(--azul); color: #fff; border-color: var(--azul); }
+.interruptor { font-size: 1rem; color: #1b2733; }
+.cartao h2 { margin: 0; }

@@ -7,6 +7,7 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 - Lista da semana agrupada por dia, com resumo diário (como na folha de ponto).
 - "Registar dia à mão" (entrada, pausa, saída) e correção de registos pendentes.
 - Calendário do mês com as obras de cada dia e horas por obra.
+- Definições: lembretes no telemóvel (ligar/desligar, horas e dias), só na app Android.
 - Exportar a folha de ponto em PDF (uma por obra, formato do extrato) e partilhar no WhatsApp.
 - Separador **Obras** para criar e arquivar obras.
 - Sem configuração do Supabase, a app abre em **modo demonstração** (dados só no dispositivo).

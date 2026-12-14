@@ -1,5 +1,6 @@
 import './estilo.css';
 import { descarregar, partilhar } from './exportar.js';
+import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
 import { api, MODO_DEMO } from './dados.js';
 import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre } from './tempo.js';
 
@@ -81,11 +82,12 @@ function desenhar() {
     <nav>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
       <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
+      <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
-    <main>${{ calendario: htmlCalendario, obras: htmlObras }[estado.separador]()}</main>`;
+    <main>${{ calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); estado.user = null; });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
-  ({ calendario: ligarCalendario, obras: ligarObras })[estado.separador]();
+  ({ calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes })[estado.separador]();
 }
 
 function opcoesObras(sel) {
@@ -363,6 +365,56 @@ function ligarCalendario() {
   });
 }
 
+// ---------- Definições: lembretes ----------
+const NOMES_DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+function htmlDefinicoes() {
+  const d = lerDefinicoes();
+  return `
+    <section class="cartao">
+      <h2>Lembretes</h2>
+      <p class="ajuda">Recebe uma notificação no telemóvel para não se esquecer de registar o dia.
+        ${NATIVO ? '' : '<br><strong>Só funciona na app Android.</strong>'}</p>
+      <label class="check interruptor"><input type="checkbox" id="lemAtivo" ${d.ativo ? 'checked' : ''} /> Lembretes ativos</label>
+      <div>
+        <p class="rotulo">Horas</p>
+        <div id="lemHoras" class="lista-horas">
+          ${d.horas.map((h) => `<div class="hora-item"><input type="time" value="${h}" required /><button type="button" class="btn pequeno" data-tirar>Remover</button></div>`).join('')}
+        </div>
+        <button type="button" class="btn pequeno" id="lemMais">+ Adicionar hora</button>
+      </div>
+      <div>
+        <p class="rotulo">Dias</p>
+        <div class="dias-semana">
+          ${NOMES_DIAS.map((n, i) => `<label class="dia-chip"><input type="checkbox" value="${i + 1}" ${d.dias.includes(i + 1) ? 'checked' : ''} /><span>${n}</span></label>`).join('')}
+        </div>
+      </div>
+      <button class="btn primario" id="lemGravar">Gravar</button>
+      <p class="erro" id="lemMsg"></p>
+    </section>`;
+}
+function ligarDefinicoes() {
+  const horas = document.getElementById('lemHoras');
+  const ligarRemover = () => horas.querySelectorAll('[data-tirar]').forEach((b) => { b.onclick = () => b.parentElement.remove(); });
+  ligarRemover();
+  document.getElementById('lemMais').onclick = () => {
+    horas.insertAdjacentHTML('beforeend', '<div class="hora-item"><input type="time" value="08:00" required /><button type="button" class="btn pequeno" data-tirar>Remover</button></div>');
+    ligarRemover();
+  };
+  document.getElementById('lemGravar').onclick = async () => {
+    const msg = document.getElementById('lemMsg');
+    const def = {
+      ativo: document.getElementById('lemAtivo').checked,
+      horas: [...new Set([...horas.querySelectorAll('input')].map((i) => i.value).filter(Boolean))].sort(),
+      dias: [...document.querySelectorAll('.dias-semana input:checked')].map((i) => Number(i.value)),
+    };
+    try {
+      if (def.ativo && !def.horas.length) throw new Error('Adicione pelo menos uma hora.');
+      if (def.ativo && !def.dias.length) throw new Error('Escolha pelo menos um dia.');
+      msg.classList.add('ok'); msg.textContent = await aplicar(def);
+    } catch (e) { msg.classList.remove('ok'); msg.textContent = e.message; }
+  };
+}
+
 // ---------- Obras ----------
 function htmlObras() {
   return `
@@ -390,4 +442,5 @@ function ligarObras() {
   });
 }
 
+reagendar().catch(() => {});
 iniciar().catch((e) => { $app.innerHTML = `<p class="erro caixa">Erro ao arrancar: ${esc(e.message)}</p>`; });
