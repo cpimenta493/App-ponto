@@ -1049,7 +1049,7 @@ function htmlPainelObra() {
         <button class="btn whatsapp" data-equipa="partilhar">WhatsApp</button>
       </div>
     </section>
-    ${recentes ? `<section class="cartao"><h2>Registos recentes</h2>${recentes}</section>` : ''}
+    ${recentes ? `<details class="cartao expansivel"><summary><h2>Registos recentes</h2></summary>${recentes}</details>` : ''}
     ${htmlMaterial(o)}
     <section class="cartao em-breve"><h2>Fases de obra</h2><p class="ajuda">Fases, percentagem concluída, datas e fotos. Em breve.</p></section>`;
 }
