@@ -38,13 +38,16 @@ export async function partilhar(ficheiros, texto) {
       const r = await Filesystem.writeFile({ path: f.nome, data: base64(f.doc), directory: Directory.Cache });
       files.push(r.uri);
     }
-    await Share.share({ title: texto, text: texto, files, dialogTitle: 'Partilhar no WhatsApp' });
+    // Com vários ficheiros, o WhatsApp ignora os anexos se também receber texto: envia-se só os PDFs.
+    await Share.share(files.length > 1
+      ? { files, dialogTitle: 'Partilhar no WhatsApp' }
+      : { title: texto, text: texto, files, dialogTitle: 'Partilhar no WhatsApp' });
     return '';
   }
   const files = ficheiros.map((f) => new File([f.doc.output('blob')], f.nome, { type: 'application/pdf' }));
   if (navigator.canShare?.({ files })) {
     try {
-      await navigator.share({ files, title: texto, text: texto });
+      await navigator.share(files.length > 1 ? { files } : { files, title: texto, text: texto });
     } catch (e) {
       if (e.name !== 'AbortError') throw e;
     }
