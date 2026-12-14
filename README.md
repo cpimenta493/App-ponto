@@ -2,7 +2,8 @@
 
 App de registo de ponto da equipa: web app (telemóvel e computador) e APK Android, a partir do mesmo código.
 
-- Ecrã principal: calendário do mês; cada trabalhador regista os seus dias (obra, entrada, pausa, saída).
+- Ecrã Início (painel): horas de hoje, semana e mês, dias úteis em falta, últimos 7 dias, horas por obra e resumo da equipa (admin).
+- Calendário do mês; cada trabalhador regista os seus dias (obra, entrada, pausa, saída).
 - "Mudar de obra" fecha o registo atual e abre outro na obra nova, à mesma hora.
 - Lista da semana agrupada por dia, com resumo diário (como na folha de ponto).
 - "Registar dia à mão" (entrada, pausa, saída) e correção de registos pendentes.

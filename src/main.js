@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const estado = {
   user: null, eu: null, obras: [], aberto: null, registos: [],
-  separador: 'calendario', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()), selecao: null,
+  separador: 'inicio', refSemana: new Date(), refMes: new Date(), registosMes: [], diaSel: chaveDia(new Date()), selecao: null,
   msg: '', ocupado: false,
 };
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
@@ -31,6 +31,12 @@ async function recarregar() {
     api.registos(estado.user.id, m.ini, m.fim),
   ]);
   Object.assign(estado, { obras, aberto, registos, registosMes });
+  // Painel: desde o início do mês ou da semana (o que vier primeiro) até amanhã.
+  const hojeIni = new Date(); hojeIni.setHours(0, 0, 0, 0);
+  const amanha = new Date(hojeIni); amanha.setDate(amanha.getDate() + 1);
+  const semAtual = semana(hojeIni).ini, mesAtual = mes(hojeIni).ini;
+  const iniPainel = new Date(Math.min(semAtual, mesAtual, hojeIni - 6 * 864e5));
+  estado.registosPainel = await api.registos(estado.user.id, iniPainel, amanha);
   if (estado.eu?.admin) {
     const [equipa, registosEquipa] = await Promise.all([api.trabalhadores(), api.registosTodos(m.ini, m.fim)]);
     Object.assign(estado, { equipa, registosEquipa });
@@ -86,15 +92,16 @@ function desenhar() {
     </header>
     ${MODO_DEMO ? '<p class="demo faixa">Modo demonstração: dados só neste dispositivo.</p>' : ''}
     <nav>
+      <button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
       <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
       ${estado.eu?.admin ? `<button data-sep="admin" class="${estado.separador === 'admin' ? 'ativo' : ''}">Admin</button>` : ''}
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
-    <main>${{ calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
+    <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); estado.user = null; });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
-  ({ calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
+  ({ inicio: ligarInicio, calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
 }
 
 function opcoesObras(sel) {
@@ -273,8 +280,125 @@ function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }) {
   };
 }
 
+// ---------- Início: painel principal ----------
+function htmlInicio() {
+  const regs = estado.registosPainel ?? [];
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const kHoje = chaveDia(hoje);
+  const soma = (lista) => lista.reduce((s, r) => s + minutos(r), 0);
+  const desde = (d) => regs.filter((r) => new Date(r.entrada) >= d);
+  const m = mes(hoje), w = semana(hoje);
+  const doMes = desde(m.ini);
+  const diasMes = new Map(porDia(doMes).map((d) => [d.dia, d]));
+  const minHoje = soma(regs.filter((r) => chaveDia(r.entrada) === kHoje));
+  const minSemana = soma(desde(w.ini));
+  const minMes = soma(doMes);
+
+  // Dias úteis deste mês, até ontem, sem nenhum registo
+  const emFalta = [];
+  for (const d = new Date(m.ini); d < hoje; d.setDate(d.getDate() + 1)) {
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6 && !diasMes.has(chaveDia(d))) emFalta.push(chaveDia(d));
+  }
+
+  // Horas por obra no mês (barras horizontais, com nome e valor sempre visíveis)
+  const obrasMes = new Map();
+  for (const r of doMes) obrasMes.set(r.obra_id, (obrasMes.get(r.obra_id) ?? 0) + minutos(r));
+  const maxObra = Math.max(1, ...obrasMes.values());
+  const barrasObra = [...obrasMes].sort((a, b) => b[1] - a[1]).map(([o, min]) => `
+    <div class="barra-obra" title="${esc(nomeObra(o))}: ${duracao(min)}">
+      <div class="bo-rot"><span class="ponto-obra" style="background:${corObra(o)}"></span><span class="bo-nome">${esc(nomeObra(o))}</span><strong>${duracao(min)}</strong></div>
+      <div class="bo-trilho"><div class="bo-fill" style="width:${(min / maxObra) * 100}%;background:${corObra(o)}"></div></div>
+    </div>`).join('');
+
+  // Últimos 7 dias (uma só série: azul, sem legenda)
+  const ult = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(hoje); d.setDate(d.getDate() - i);
+    const k = chaveDia(d);
+    ult.push({ k, d, min: soma(regs.filter((r) => chaveDia(r.entrada) === k)) });
+  }
+  const maxDia = Math.max(8 * 60, ...ult.map((u) => u.min));
+  const colunas = ult.map((u) => `
+    <button class="col-dia" data-ir="${u.k}" title="${dataLonga(u.d)}: ${duracao(u.min)}">
+      <span class="col-val">${u.min ? (u.min / 60).toFixed(u.min % 60 ? 1 : 0).replace('.', ',') + 'h' : ''}</span>
+      <span class="col-trilho"><span class="col-fill" style="height:${(u.min / maxDia) * 100}%"></span></span>
+      <span class="col-rot ${u.k === kHoje ? 'hoje' : ''}">${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][u.d.getDay()]}</span>
+    </button>`).join('');
+
+  const ultimo = [...regs].sort((a, b) => new Date(b.entrada) - new Date(a.entrada))[0];
+  const nome = (estado.eu?.nome ?? '').split(' ')[0];
+
+  let equipa = '';
+  if (estado.eu?.admin && estado.equipa && mes(estado.refMes).ini.getTime() === m.ini.getTime()) {
+    const ativos = estado.equipa.filter((t) => t.ativo);
+    const comHoje = new Set((estado.registosEquipa ?? []).filter((r) => chaveDia(r.entrada) === kHoje).map((r) => r.trabalhador_id));
+    equipa = `
+      <section class="cartao">
+        <h2>Equipa este mês</h2>
+        <div class="kpis">
+          <div class="kpi"><span class="kpi-val">${duracao(soma(estado.registosEquipa ?? []))}</span><span class="kpi-rot">Horas da equipa</span></div>
+          <div class="kpi"><span class="kpi-val">${comHoje.size} / ${ativos.length}</span><span class="kpi-rot">Já registaram hoje</span></div>
+        </div>
+        <button class="ligacao" id="irAdmin">Ver equipa</button>
+      </section>`;
+  }
+
+  return `
+    ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    <section class="ola">
+      <h1>Olá, ${esc(nome)}</h1>
+      <p>${dataLonga(hoje)}</p>
+    </section>
+    <section class="kpis">
+      <div class="kpi"><span class="kpi-val">${duracao(minHoje)}</span><span class="kpi-rot">Hoje</span></div>
+      <div class="kpi"><span class="kpi-val">${duracao(minSemana)}</span><span class="kpi-rot">Esta semana</span></div>
+      <div class="kpi"><span class="kpi-val">${duracao(minMes)}</span><span class="kpi-rot">${NOMES_MES[m.ini.getMonth()]}</span></div>
+      <div class="kpi"><span class="kpi-val">${diasMes.size}</span><span class="kpi-rot">Dias registados no mês</span></div>
+    </section>
+    ${emFalta.length ? `
+      <section class="aviso-falta" role="status">
+        <p><strong>⚠ ${emFalta.length} dia(s) útil(eis) sem registo este mês</strong></p>
+        <div class="chips">${emFalta.map((k) => `<button class="chip" data-ir="${k}">${dataLonga(new Date(`${k}T12:00`)).replace(/ \d{4}$/, '')}</button>`).join('')}</div>
+      </section>` : `
+      <section class="ok-falta" role="status"><p>✓ Todos os dias úteis deste mês estão registados.</p></section>`}
+    <section class="acoes">
+      <button class="btn primario" id="iniRegistar">+ Registar dias</button>
+      <div class="exportar">
+        <button class="btn" id="iniPdf">Exportar PDF</button>
+        <button class="btn whatsapp" id="iniWhats">Partilhar no WhatsApp</button>
+      </div>
+    </section>
+    <section class="cartao">
+      <h2>Últimos 7 dias</h2>
+      <div class="colunas">${colunas}</div>
+    </section>
+    <section class="cartao">
+      <h2>Horas por obra · ${NOMES_MES[m.ini.getMonth()]}</h2>
+      ${barrasObra || '<p class="vazio">Ainda sem registos este mês.</p>'}
+      ${ultimo ? `<p class="ajuda">Último registo: ${esc(nomeObra(ultimo.obra_id))}, ${dataLonga(ultimo.entrada)}</p>` : ''}
+    </section>
+    ${equipa}`;
+}
+function ligarInicio() {
+  const irDia = (k) => {
+    estado.diaSel = k; estado.separador = 'calendario';
+    const d = new Date(`${k}T12:00`);
+    if (d.getMonth() !== estado.refMes.getMonth() || d.getFullYear() !== estado.refMes.getFullYear()) {
+      estado.refMes = new Date(d.getFullYear(), d.getMonth(), 1); acao(async () => {});
+    } else desenhar();
+  };
+  $app.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => irDia(b.dataset.ir); });
+  document.getElementById('iniRegistar').onclick = () => registarDia(chaveDia(new Date()));
+  document.getElementById('iniPdf').onclick = () => dialogoPdf('descarregar');
+  document.getElementById('iniWhats').onclick = () => dialogoPdf('partilhar');
+  const irAdmin = document.getElementById('irAdmin');
+  if (irAdmin) irAdmin.onclick = () => { estado.separador = 'admin'; desenhar(); };
+}
+
 // ---------- Calendário ----------
-const CORES = ['#1f77b4', '#e8710a', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#17becf', '#7f7f00'];
+// Paleta categórica validada para daltonismo (ordem fixa; cada obra mostra sempre o nome ao lado da cor).
+const CORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 function corObra(id) {
   const ordem = [...estado.obras].sort((a, b) => a.nome.localeCompare(b.nome)).findIndex((o) => o.id === id);
   return CORES[(ordem < 0 ? 0 : ordem) % CORES.length];
