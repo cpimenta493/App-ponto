@@ -81,6 +81,18 @@ function supabaseApi() {
       })));
       erro(error);
     },
+    async trabalhadores() {
+      const { data, error } = await sb.from('trabalhadores').select('*').order('nome');
+      erro(error); return data;
+    },
+    async atualizarTrabalhador(id, campos) {
+      const { error } = await sb.from('trabalhadores').update(campos).eq('id', id); erro(error);
+    },
+    async registosTodos(ini, fim) {
+      const { data, error } = await sb.from('registos').select('*')
+        .gte('entrada', ini.toISOString()).lt('entrada', fim.toISOString()).order('entrada');
+      erro(error); return data;
+    },
     async apagarVarios(ids) {
       const { data, error } = await sb.from('registos').delete().in('id', ids).select('id');
       erro(error); return data.length;
@@ -112,7 +124,7 @@ function demoApi() {
     async criarConta(nome, email) {
       const contas = ler('contas', []);
       if (contas.some((c) => c.email === email)) throw new Error('Já existe uma conta com este email.');
-      const u = { id: id(), email, nome, papel: 'trabalhador', ativo: true };
+      const u = { id: id(), email, nome, papel: contas.length ? 'trabalhador' : 'responsavel', ativo: true, admin: !contas.length };
       gravar('contas', [...contas, u]); gravar('sessao', u); return u;
     },
     async sair() { localStorage.removeItem('ponto.sessao'); },
@@ -145,6 +157,15 @@ function demoApi() {
       const novos = lista.map((r) => ({ id: id(), trabalhador_id: r.trabalhador_id, obra_id: r.obra_id,
         entrada: new Date(r.entrada).toISOString(), saida: new Date(r.saida).toISOString(), estado: 'pendente' }));
       gravar('registos', [...ler('registos', []), ...novos]);
+    },
+    async trabalhadores() { return ler('contas', []).sort((a, b) => a.nome.localeCompare(b.nome)); },
+    async atualizarTrabalhador(tid, campos) {
+      const contas = ler('contas', []).map((c) => (c.id === tid ? { ...c, ...campos } : c));
+      gravar('contas', contas);
+      const s = ler('sessao', null); if (s?.id === tid) gravar('sessao', { ...s, ...campos });
+    },
+    async registosTodos(ini, fim) {
+      return ler('registos', []).filter((r) => new Date(r.entrada) >= ini && new Date(r.entrada) < fim);
     },
     async apagarVarios(ids) {
       const antes = ler('registos', []);

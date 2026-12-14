@@ -97,3 +97,13 @@ label.check input { width: auto; }
 .barra-sel { position: sticky; bottom: 0; background: #fff; border-radius: 14px; padding: 12px 16px; box-shadow: 0 -2px 8px #0002; display: grid; gap: 8px; }
 .barra-sel p { margin: 0; font-weight: 600; }
 .btn.perigo-cheio { background: var(--vermelho); border-color: var(--vermelho); color: #fff; }
+nav button { padding: 12px 4px; font-size: .95rem; }
+.lista-utilizadores { display: grid; gap: 10px; }
+.utilizador { background: #fff; border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.utilizador.inativo { opacity: .6; }
+.u-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.u-cab small { color: #666; }
+.u-horas { font-variant-numeric: tabular-nums; font-weight: 600; }
+.u-campos { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; }
+.u-campos select { padding: 8px; }
+.u-acoes { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -10,6 +10,7 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 - Definições: lembretes no telemóvel (ligar/desligar, horas e dias), só na app Android.
 - Exportar a folha de ponto em PDF (uma por obra, formato do extrato) e partilhar no WhatsApp.
 - Separador **Obras** para criar e arquivar obras.
+- Separador **Admin** (só administradores): papel, ativo, admin, nome, horas do mês e PDF de cada pessoa. Requer `supabase/002_admin.sql`.
 - Sem configuração do Supabase, a app abre em **modo demonstração** (dados só no dispositivo).
 
 ## Stack

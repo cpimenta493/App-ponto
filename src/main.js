@@ -19,6 +19,7 @@ async function iniciar() {
   estado.user = await api.sessao();
   if (!estado.user) return ecraEntrar();
   estado.eu = await api.eu(estado.user.id);
+  if (estado.eu && estado.eu.ativo === false) { await api.sair(); estado.user = null; return ecraEntrar('entrar', 'A sua conta está desativada. Fale com o administrador.'); }
   await recarregar();
 }
 
@@ -30,6 +31,10 @@ async function recarregar() {
     api.registos(estado.user.id, m.ini, m.fim),
   ]);
   Object.assign(estado, { obras, aberto, registos, registosMes });
+  if (estado.eu?.admin) {
+    const [equipa, registosEquipa] = await Promise.all([api.trabalhadores(), api.registosTodos(m.ini, m.fim)]);
+    Object.assign(estado, { equipa, registosEquipa });
+  }
   desenhar();
 }
 
@@ -66,6 +71,7 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
       estado.user = criar ? await api.criarConta(f.nome.trim(), f.email.trim(), f.pass)
         : await api.entrar(f.email.trim(), f.pass);
       estado.eu = await api.eu(estado.user.id);
+      if (estado.eu && estado.eu.ativo === false) { await api.sair(); estado.user = null; throw new Error('A sua conta está desativada. Fale com o administrador.'); }
       await recarregar();
     } catch (e) { ecraEntrar(modo, e.message); }
   };
@@ -75,19 +81,20 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
 function desenhar() {
   $app.innerHTML = `
     <header>
-      <div><strong>${esc(estado.eu?.nome)}</strong><small>${estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}</small></div>
+      <div><strong>${esc(estado.eu?.nome)}</strong><small>${estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}${estado.eu?.admin ? ' · Administrador' : ''}</small></div>
       <button class="ligacao claro" id="sair">Sair</button>
     </header>
     ${MODO_DEMO ? '<p class="demo faixa">Modo demonstração: dados só neste dispositivo.</p>' : ''}
     <nav>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
       <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
+      ${estado.eu?.admin ? `<button data-sep="admin" class="${estado.separador === 'admin' ? 'ativo' : ''}">Admin</button>` : ''}
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
-    <main>${{ calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes }[estado.separador]()}</main>`;
+    <main>${{ calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); estado.user = null; });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
-  ({ calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes })[estado.separador]();
+  ({ calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
 }
 
 function opcoesObras(sel) {
@@ -208,13 +215,13 @@ function registarDia(data = chaveDia(new Date())) {
 }
 
 // ---------- Folha de ponto em PDF (uma por obra) ----------
-function dialogoPdf(modo) {
+function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }) {
   const { ini, fim } = semana(new Date(`${estado.diaSel}T12:00`));
   const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
   $dlg.innerHTML = `
     <form id="fp">
       <h2>${modo === 'partilhar' ? 'Partilhar no WhatsApp' : 'Exportar PDF'}</h2>
-      <p class="ajuda">Sai uma folha de ponto (PDF) separada para cada obra.</p>
+      <p class="ajuda">${esc(alvo.nome)}: sai uma folha de ponto (PDF) separada para cada obra.</p>
       <div class="horario">
         <label>De<input type="date" name="de" required value="${de}" /></label>
         <label>Até<input type="date" name="ate" required value="${ate}" /></label>
@@ -235,7 +242,7 @@ function dialogoPdf(modo) {
     const lista = document.getElementById('listaObras');
     if (!f.de || !f.ate || f.ate < f.de) { lista.innerHTML = ''; grupos = new Map(); return; }
     const a = new Date(`${f.de}T00:00`), b = new Date(`${f.ate}T00:00`); b.setDate(b.getDate() + 1);
-    const regs = await api.registos(estado.user.id, a, b);
+    const regs = await api.registos(alvo.id, a, b);
     grupos = new Map();
     for (const r of regs) { if (!grupos.has(r.obra_id)) grupos.set(r.obra_id, []); grupos.get(r.obra_id).push(r); }
     lista.innerHTML = grupos.size ? [...grupos].map(([o, rs]) => `
@@ -256,10 +263,10 @@ function dialogoPdf(modo) {
       if (!escolhidas.length) throw new Error('Não há obras com registos para exportar.');
       const { gerarPdf, nomeFicheiro } = await modPdf;
       const ficheiros = escolhidas.map((o) => ({
-        nome: nomeFicheiro(nomeObra(o), estado.eu.nome, de, ate),
-        doc: gerarPdf({ obra: nomeObra(o), trabalhador: estado.eu.nome, de, ate, registos: grupos.get(o) }),
+        nome: nomeFicheiro(nomeObra(o), alvo.nome, de, ate),
+        doc: gerarPdf({ obra: nomeObra(o), trabalhador: alvo.nome, de, ate, registos: grupos.get(o) }),
       }));
-      const texto = `Folha de ponto ${estado.eu.nome}, ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}`;
+      const texto = `Folha de ponto ${alvo.nome}, ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}`;
       const aviso = modo === 'partilhar' ? await partilhar(ficheiros, texto) : await descarregar(ficheiros);
       if (aviso) { erroEl.classList.add('ok'); erroEl.textContent = aviso; } else $dlg.close();
     } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
@@ -458,6 +465,72 @@ function ligarDefinicoes() {
       msg.classList.add('ok'); msg.textContent = await aplicar(def);
     } catch (e) { msg.classList.remove('ok'); msg.textContent = e.message; }
   };
+}
+
+// ---------- Administração de utilizadores ----------
+function htmlAdmin() {
+  const m = mes(estado.refMes);
+  const horas = new Map();
+  for (const r of estado.registosEquipa ?? []) horas.set(r.trabalhador_id, (horas.get(r.trabalhador_id) ?? 0) + minutos(r));
+  const linhas = (estado.equipa ?? []).map((t) => `
+    <div class="utilizador ${t.ativo ? '' : 'inativo'}" data-trab="${t.id}">
+      <div class="u-cab">
+        <div><strong>${esc(t.nome)}</strong>${t.id === estado.user.id ? ' <small>(eu)</small>' : ''}<br><small>${esc(t.email ?? '')}</small></div>
+        <span class="u-horas">${duracao(horas.get(t.id) ?? 0)}</span>
+      </div>
+      <div class="u-campos">
+        <select data-campo="papel">
+          <option value="trabalhador" ${t.papel === 'trabalhador' ? 'selected' : ''}>Trabalhador</option>
+          <option value="responsavel" ${t.papel === 'responsavel' ? 'selected' : ''}>Responsável</option>
+        </select>
+        <label class="check"><input type="checkbox" data-campo="ativo" ${t.ativo ? 'checked' : ''} ${t.id === estado.user.id ? 'disabled' : ''} /> Ativo</label>
+        <label class="check"><input type="checkbox" data-campo="admin" ${t.admin ? 'checked' : ''} ${t.id === estado.user.id ? 'disabled' : ''} /> Admin</label>
+      </div>
+      <div class="u-acoes">
+        <button class="btn pequeno" data-renomear>Mudar nome</button>
+        <button class="btn pequeno" data-pdf>Exportar PDF</button>
+        <button class="btn pequeno whatsapp" data-whats>WhatsApp</button>
+      </div>
+    </div>`).join('');
+  return `
+    ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    <section class="cartao">
+      <div class="semana-cab">
+        <button class="btn pequeno" id="admAnt" aria-label="Mês anterior">‹</button>
+        <h2>Equipa · ${NOMES_MES[m.ini.getMonth()]} ${m.ini.getFullYear()}</h2>
+        <button class="btn pequeno" id="admSeg" aria-label="Mês seguinte">›</button>
+      </div>
+      <p class="ajuda">Horas registadas por cada pessoa neste mês. Os novos trabalhadores criam a conta na app e aparecem aqui. Uma conta desativada deixa de entrar.</p>
+    </section>
+    <section class="lista-utilizadores">${linhas || '<p class="vazio">Sem utilizadores.</p>'}</section>`;
+}
+function ligarAdmin() {
+  const mudarMes = (n) => { const r = estado.refMes; estado.refMes = new Date(r.getFullYear(), r.getMonth() + n, 1); acao(async () => {}); };
+  document.getElementById('admAnt').onclick = () => mudarMes(-1);
+  document.getElementById('admSeg').onclick = () => mudarMes(1);
+  $app.querySelectorAll('[data-trab]').forEach((el) => {
+    const t = estado.equipa.find((x) => x.id === el.dataset.trab);
+    el.querySelectorAll('[data-campo]').forEach((inp) => {
+      inp.onchange = () => {
+        const campo = inp.dataset.campo;
+        const valor = inp.type === 'checkbox' ? inp.checked : inp.value;
+        if (campo === 'ativo' && !valor && !confirm(`Desativar ${t.nome}? Deixa de conseguir entrar na app.`)) { inp.checked = true; return; }
+        if (campo === 'admin' && valor && !confirm(`Dar acesso de administrador a ${t.nome}?`)) { inp.checked = false; return; }
+        acao(() => api.atualizarTrabalhador(t.id, { [campo]: valor }));
+      };
+    });
+    el.querySelector('[data-renomear]').onclick = () => {
+      const nome = prompt('Novo nome:', t.nome);
+      if (nome && nome.trim() && nome.trim() !== t.nome) {
+        acao(async () => {
+          await api.atualizarTrabalhador(t.id, { nome: nome.trim() });
+          if (t.id === estado.user.id) estado.eu.nome = nome.trim();
+        });
+      }
+    };
+    el.querySelector('[data-pdf]').onclick = () => dialogoPdf('descarregar', { id: t.id, nome: t.nome });
+    el.querySelector('[data-whats]').onclick = () => dialogoPdf('partilhar', { id: t.id, nome: t.nome });
+  });
 }
 
 // ---------- Obras ----------
