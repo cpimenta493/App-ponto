@@ -11,6 +11,7 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 - Material por obra (partilhado, todos editam): materiais, entradas, saídas, stock e histórico com quem registou. Requer `supabase/004_material.sql`.
 - Fases de obra (partilhadas): estado, %, datas previstas e reais, atrasos, notas e fotos. Requer `supabase/005_fases.sql`.
 - Ficheiros da obra (partilhados): plantas, orçamentos, licenças, etc. até 50 MB; os PDFs abrem dentro da app (pdf.js). Requer `supabase/007_ficheiros.sql`.
+- Painel Início informativo: saudação, alertas (fases atrasadas, material abaixo do stock mínimo, dias sem ponto), situação de cada obra e o meu ponto. Cliente (nome, telemóvel, email) em cada obra. Requer `supabase/008_stock_minimo_e_cliente.sql`.
 - Definições: lembretes no telemóvel (ligar/desligar, horas e dias), só na app Android.
 - Exportar a folha de ponto em PDF (uma por obra, formato do extrato) e partilhar no WhatsApp.
 - Papéis: administrador (tudo), responsável (obras e folha da equipa), trabalhador (só o seu). Requer `supabase/003_responsavel.sql`.

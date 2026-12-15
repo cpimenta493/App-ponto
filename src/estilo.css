@@ -216,3 +216,24 @@ dialog.visor:not([open]) { display: none; }
 .visor-pe .btn { flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
 dialog.visor > .erro { background: #fff; margin: 0; padding: 0 10px 8px; }
 dialog.visor > .erro:empty { display: none; }
+
+/* Início: painel informativo */
+.alertas { display: grid; gap: 8px; }
+.alerta { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; background: #fff4e5; border: 1px solid #f3cf9b; border-radius: 10px; padding: 10px 12px; font: inherit; color: #4a3000; cursor: pointer; }
+.alerta > span:last-child { display: grid; gap: 2px; }
+.alerta small { color: #6b5a3a; }
+.al-ic { font-size: 1.2rem; line-height: 1.2; }
+.tudo-ok { margin: 0; background: #e7f6ec; color: #135c2d; border-radius: 10px; padding: 10px 12px; }
+.obra-sit { display: grid; gap: 6px; width: 100%; text-align: left; background: var(--fundo); border: 0; border-left: 5px solid #257de0; border-radius: 10px; padding: 12px; font: inherit; color: inherit; cursor: pointer; }
+.os-cab { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.os-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+.os-info { font-size: .88rem; color: #444; }
+.os-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font-size: .78rem; border-radius: 999px; padding: 3px 8px; }
+.tag.mau { background: #fde8e8; color: #9b1c1c; }
+.tag.bom { background: #e7f6ec; color: #135c2d; }
+.kpis.tres { grid-template-columns: repeat(3, 1fr); }
+.kpis.tres .kpi-val { font-size: 1.1rem; white-space: nowrap; }
+.cliente { margin: 4px 0 0; font-size: .92rem; color: #333; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.cliente a { color: #1f4e79; font-weight: 600; text-decoration: none; }
+.os-cli { font-size: .82rem; color: #555; }

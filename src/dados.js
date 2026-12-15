@@ -15,6 +15,7 @@ function erro(e) {
     || (e.message.includes('registos_um_aberto') && 'Já tem uma entrada aberta. Marque a saída primeiro.')
     || (e.message.includes('registos_check') && 'A saída tem de ser depois da entrada.')
     || (e.message.includes('obras_nome_key') && 'Essa obra já existe.')
+    || (/stock_minimo|cliente/.test(e.message) && 'Esta opção ainda não está ativa: o administrador tem de correr o 008_stock_minimo_e_cliente.sql no Supabase.')
     || e.message;
   throw new Error(msg);
 }
@@ -68,6 +69,16 @@ function supabaseApi() {
     async novoMovimento(m) { const { error } = await sb.from('movimentos_material').insert(m); erro(error); },
     async editarMovimento(id, campos) { const { error } = await sb.from('movimentos_material').update(campos).eq('id', id); erro(error); },
     async apagarMovimento(id) { const { error } = await sb.from('movimentos_material').delete().eq('id', id); erro(error); },
+    // ---- Resumo de todas as obras (painel inicial). Cada parte falha sozinha se a tabela ainda não existir. ----
+    async resumoObras() {
+      const q = async (t, cols) => { const { data, error } = await sb.from(t).select(cols); return error ? [] : data; };
+      const [fases, materiais, movimentos] = await Promise.all([
+        q('fases', 'id,obra_id,nome,estado,percentagem,fim_previsto,ordem'),
+        q('materiais', '*'),
+        q('movimentos_material', 'material_id,obra_id,tipo,quantidade'),
+      ]);
+      return { fases, materiais, movimentos };
+    },
     // ---- Fases de obra e fotos (partilhado) ----
     async fases(obraId) {
       const { data, error } = await sb.from('fases').select('*').eq('obra_id', obraId).order('ordem').order('criado_em');
@@ -127,6 +138,7 @@ function supabaseApi() {
     async renomearObra(id, nome) {
       const { error } = await sb.from('obras').update({ nome }).eq('id', id); erro(error);
     },
+    async editarObra(id, campos) { const { error } = await sb.from('obras').update(campos).eq('id', id); erro(error); },
     async arquivarObra(id) {
       const { error } = await sb.from('obras').update({ ativa: false }).eq('id', id); erro(error);
     },
@@ -234,6 +246,7 @@ function demoApi() {
       gravar('movimentos', ler('movimentos', []).map((m) => (m.id === mid ? { ...m, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : m)));
     },
     async apagarMovimento(mid) { gravar('movimentos', ler('movimentos', []).filter((m) => m.id !== mid)); },
+    async resumoObras() { return { fases: ler('fases', []), materiais: ler('materiais', []), movimentos: ler('movimentos', []) }; },
     async fases(obraId) { return ler('fases', []).filter((f) => f.obra_id === obraId).sort((a, b) => a.ordem - b.ordem); },
     async novasFases(lista) {
       const quem = ler('sessao', {}).id;
@@ -266,6 +279,7 @@ function demoApi() {
     async renomearFicheiro(fid, nome) { gravar('ficheiros', ler('ficheiros', []).map((f) => (f.id === fid ? { ...f, nome } : f))); },
     async apagarFicheiro(f) { gravar('ficheiros', ler('ficheiros', []).filter((x) => x.id !== f.id)); },
     async renomearObra(oid, nome) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, nome } : o))); },
+    async editarObra(oid, campos) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ...campos } : o))); },
     async arquivarObra(oid) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ativa: false } : o))); },
     async aberto(userId) { return ler('registos', []).find((r) => r.trabalhador_id === userId && !r.saida) ?? null; },
     async entrada(userId, obraId, quando = new Date()) {

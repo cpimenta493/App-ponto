@@ -38,8 +38,12 @@ async function recarregar() {
   const hojeIni = new Date(); hojeIni.setHours(0, 0, 0, 0);
   const amanha = new Date(hojeIni); amanha.setDate(amanha.getDate() + 1);
   const semAtual = semana(hojeIni).ini, mesAtual = mes(hojeIni).ini;
-  const iniPainel = new Date(Math.min(semAtual, mesAtual, hojeIni - 6 * 864e5));
-  estado.registosPainel = await api.registos(estado.user.id, iniPainel, amanha);
+  // 60 dias para trás: também serve para saber em que obras a pessoa tem trabalhado
+  const iniPainel = new Date(Math.min(semAtual, mesAtual, hojeIni - 60 * 864e5));
+  const [registosPainel, resumo] = await Promise.all([
+    api.registos(estado.user.id, iniPainel, amanha), api.resumoObras().catch(() => null),
+  ]);
+  Object.assign(estado, { registosPainel, resumo });
   if (gestor()) {
     const mo = mes(estado.obraRef);
     const [equipa, registosEquipa, regsObras] = await Promise.all([
@@ -306,109 +310,108 @@ function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }, p
   };
 }
 
-// ---------- Início: painel principal ----------
+// ---------- Início: painel informativo ----------
+function saudacao() {
+  const h = Number(new Intl.DateTimeFormat('pt-PT', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Lisbon' }).format(new Date()));
+  return h >= 6 && h < 12 ? 'Bom dia' : h >= 12 && h < 20 ? 'Boa tarde' : 'Boa noite';
+}
+// Obras que interessam a esta pessoa: gestores veem todas as ativas; os outros, as obras onde registaram horas
+// nos últimos 60 dias (se ainda não registaram nada, todas as ativas).
+function minhasObras() {
+  if (gestor()) return estado.obras;
+  const ids = new Set((estado.registosPainel ?? []).map((r) => r.obra_id));
+  const minhas = estado.obras.filter((o) => ids.has(o.id));
+  return minhas.length ? minhas : estado.obras;
+}
+function situacaoObra(o) {
+  const r = estado.resumo ?? { fases: [], materiais: [], movimentos: [] };
+  const fases = r.fases.filter((f) => f.obra_id === o.id).sort((x, y) => x.ordem - y.ordem);
+  const geral = fases.length ? Math.round(fases.reduce((s, f) => s + f.percentagem, 0) / fases.length) : null;
+  const atual = fases.find((f) => f.estado === 'em_curso') ?? fases.find((f) => f.estado === 'por_iniciar');
+  const atrasadas = fases.filter(atrasada);
+  const movs = r.movimentos.filter((m) => m.obra_id === o.id);
+  const faltas = r.materiais.filter((m) => m.obra_id === o.id).map((m) => {
+    const st = movs.filter((x) => x.material_id === m.id).reduce((s, x) => s + (x.tipo === 'entrada' ? 1 : -1) * Number(x.quantidade), 0);
+    return { m, st };
+  }).filter(({ m, st }) => emFalta(m, st, movs));
+  return { fases, geral, atual, atrasadas, faltas, concluidas: fases.filter((f) => f.estado === 'concluida').length };
+}
 function htmlInicio() {
   const regs = estado.registosPainel ?? [];
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
   const kHoje = chaveDia(hoje);
   const soma = (lista) => lista.reduce((s, r) => s + minutos(r), 0);
-  const desde = (d) => regs.filter((r) => new Date(r.entrada) >= d);
   const m = mes(hoje), w = semana(hoje);
-  const doMes = desde(m.ini);
-  const diasMes = new Map(porDia(doMes).map((d) => [d.dia, d]));
+  const doMes = regs.filter((r) => new Date(r.entrada) >= m.ini);
+  const diasMes = new Set(doMes.map((r) => chaveDia(r.entrada)));
   const minHoje = soma(regs.filter((r) => chaveDia(r.entrada) === kHoje));
-  const minSemana = soma(desde(w.ini));
-  const minMes = soma(doMes);
-
+  const minSemana = soma(regs.filter((r) => new Date(r.entrada) >= w.ini));
   // Dias úteis deste mês, até ontem, sem nenhum registo
-  const emFalta = [];
+  const semPonto = [];
   for (const d = new Date(m.ini); d < hoje; d.setDate(d.getDate() + 1)) {
     const dow = d.getDay();
-    if (dow !== 0 && dow !== 6 && !diasMes.has(chaveDia(d))) emFalta.push(chaveDia(d));
+    if (dow !== 0 && dow !== 6 && !diasMes.has(chaveDia(d))) semPonto.push(chaveDia(d));
   }
 
-  // Horas por obra no mês (barras horizontais, com nome e valor sempre visíveis)
-  const obrasMes = new Map();
-  for (const r of doMes) obrasMes.set(r.obra_id, (obrasMes.get(r.obra_id) ?? 0) + minutos(r));
-  const maxObra = Math.max(1, ...obrasMes.values());
-  const barrasObra = [...obrasMes].sort((a, b) => b[1] - a[1]).map(([o, min]) => `
-    <div class="barra-obra" title="${esc(nomeObra(o))}: ${duracao(min)}">
-      <div class="bo-rot"><span class="ponto-obra" style="background:${corObra(o)}"></span><span class="bo-nome">${esc(nomeObra(o))}</span><strong>${duracao(min)}</strong></div>
-      <div class="bo-trilho"><div class="bo-fill" style="width:${(min / maxObra) * 100}%;background:${corObra(o)}"></div></div>
-    </div>`).join('');
+  const obras = minhasObras().map((o) => ({ o, ...situacaoObra(o) }));
+  const curto = (k) => dataLonga(new Date(`${k}T12:00`)).replace(/ \d{4}$/, '');
 
-  // Últimos 7 dias (uma só série: azul, sem legenda)
-  const ult = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(hoje); d.setDate(d.getDate() - i);
-    const k = chaveDia(d);
-    ult.push({ k, d, min: soma(regs.filter((r) => chaveDia(r.entrada) === k)) });
+  // Alertas: só o essencial
+  const alertas = [];
+  for (const x of obras) {
+    for (const f of x.atrasadas) {
+      alertas.push(`<button class="alerta" data-obra="${x.o.id}"><span class="al-ic">⏰</span><span><strong>Fase atrasada: ${esc(f.nome)}</strong><small>${esc(x.o.nome)} · fim previsto ${dataCurtaPt(f.fim_previsto)}</small></span></button>`);
+    }
+    for (const { m: mat, st } of x.faltas) {
+      alertas.push(`<button class="alerta" data-obra="${x.o.id}"><span class="al-ic">📦</span><span><strong>Pedir material: ${esc(mat.nome)}</strong><small>${esc(x.o.nome)} · stock ${fmtQtd(st)} ${esc(mat.unidade)}${mat.stock_minimo != null ? ` (mínimo ${fmtQtd(mat.stock_minimo)})` : ''}</small></span></button>`);
+    }
   }
-  const maxDia = Math.max(8 * 60, ...ult.map((u) => u.min));
-  const colunas = ult.map((u) => `
-    <button class="col-dia" data-ir="${u.k}" title="${dataLonga(u.d)}: ${duracao(u.min)}">
-      <span class="col-val">${u.min ? (u.min / 60).toFixed(u.min % 60 ? 1 : 0).replace('.', ',') + 'h' : ''}</span>
-      <span class="col-trilho"><span class="col-fill" style="height:${(u.min / maxDia) * 100}%"></span></span>
-      <span class="col-rot ${u.k === kHoje ? 'hoje' : ''}">${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][u.d.getDay()]}</span>
+  if (semPonto.length) {
+    alertas.push(`<button class="alerta" data-ir="${semPonto[0]}"><span class="al-ic">🕘</span><span><strong>${semPonto.length === 1 ? '1 dia sem ponto' : `${semPonto.length} dias sem ponto`} este mês</strong><small>${semPonto.slice(0, 3).map(curto).join(', ')}${semPonto.length > 3 ? '…' : ''}</small></span></button>`);
+  }
+
+  const cartoesObra = obras.map((x) => `
+    <button class="obra-sit" data-obra="${x.o.id}" style="border-left-color:${corObra(x.o.id)}">
+      <span class="os-cab"><strong>${esc(x.o.nome)}</strong>${x.geral != null ? `<span class="os-pct">${x.geral}%</span>` : ''}</span>
+      ${x.geral != null ? `<span class="bo-trilho"><span class="bo-fill" style="display:block;width:${x.geral}%;background:${corObra(x.o.id)}"></span></span>` : ''}
+      <span class="os-info">${x.fases.length
+        ? (x.atual ? `Fase atual: <strong>${esc(x.atual.nome)}</strong> (${x.atual.percentagem}%) · ${x.concluidas}/${x.fases.length} concluídas` : `Todas as ${x.fases.length} fases concluídas ✓`)
+        : 'Sem fases definidas'}</span>
+      ${x.atrasadas.length || x.faltas.length ? `<span class="os-tags">
+        ${x.atrasadas.length ? `<span class="tag mau">⏰ ${x.atrasadas.length} atrasada(s)</span>` : ''}
+        ${x.faltas.length ? `<span class="tag mau">📦 ${x.faltas.length} material em falta</span>` : ''}</span>` : '<span class="os-tags"><span class="tag bom">✓ Sem alertas</span></span>'}
     </button>`).join('');
-
-  const ultimo = [...regs].sort((a, b) => new Date(b.entrada) - new Date(a.entrada))[0];
-  const nome = (estado.eu?.nome ?? '').split(' ')[0];
 
   let equipa = '';
   if (gestor() && estado.equipa && mes(estado.refMes).ini.getTime() === m.ini.getTime()) {
     const ativos = estado.equipa.filter((t) => t.ativo);
     const comHoje = new Set((estado.registosEquipa ?? []).filter((r) => chaveDia(r.entrada) === kHoje).map((r) => r.trabalhador_id));
-    equipa = `
-      <section class="cartao">
-        <h2>Equipa este mês</h2>
-        <div class="kpis">
-          <div class="kpi"><span class="kpi-val">${duracao(soma(estado.registosEquipa ?? []))}</span><span class="kpi-rot">Horas da equipa</span></div>
-          <div class="kpi"><span class="kpi-val">${comHoje.size} / ${ativos.length}</span><span class="kpi-rot">Já registaram hoje</span></div>
-        </div>
-        <div class="exportar">
-          <button class="btn" data-equipa="descarregar">Folha da equipa (PDF)</button>
-          <button class="btn whatsapp" data-equipa="partilhar">Equipa no WhatsApp</button>
-        </div>
-        ${estado.eu.admin ? '<button class="ligacao" id="irAdmin">Ver equipa</button>' : ''}
-      </section>`;
+    equipa = `<div class="kpi"><span class="kpi-val">${comHoje.size}/${ativos.length}</span><span class="kpi-rot">Equipa com ponto hoje</span></div>`;
   }
 
+  const nome = (estado.eu?.nome ?? '').split(' ')[0];
   return `
     ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
     <section class="ola">
-      <h1>Olá, ${esc(nome)}</h1>
+      <h1>${saudacao()}, ${esc(nome)}</h1>
       <p>${dataLonga(hoje)}</p>
     </section>
-    <section class="kpis">
-      <div class="kpi"><span class="kpi-val">${duracao(minHoje)}</span><span class="kpi-rot">Hoje</span></div>
-      <div class="kpi"><span class="kpi-val">${duracao(minSemana)}</span><span class="kpi-rot">Esta semana</span></div>
-      <div class="kpi"><span class="kpi-val">${duracao(minMes)}</span><span class="kpi-rot">${NOMES_MES[m.ini.getMonth()]}</span></div>
-      <div class="kpi"><span class="kpi-val">${diasMes.size}</span><span class="kpi-rot">Dias registados no mês</span></div>
+    <section class="cartao">
+      <h2>Alertas</h2>
+      ${alertas.length ? `<div class="alertas">${alertas.join('')}</div>` : '<p class="tudo-ok">✓ Está tudo em dia. Sem alertas.</p>'}
     </section>
-    ${emFalta.length ? `
-      <section class="aviso-falta" role="status">
-        <p><strong>⚠ ${emFalta.length} dia(s) útil(eis) sem registo este mês</strong></p>
-        <div class="chips">${emFalta.map((k) => `<button class="chip" data-ir="${k}">${dataLonga(new Date(`${k}T12:00`)).replace(/ \d{4}$/, '')}</button>`).join('')}</div>
-      </section>` : `
-      <section class="ok-falta" role="status"><p>✓ Todos os dias úteis deste mês estão registados.</p></section>`}
-    <section class="acoes">
-      <button class="btn primario" id="iniRegistar">+ Registar dias</button>
-      <div class="exportar">
-        <button class="btn" id="iniPdf">Exportar PDF</button>
-        <button class="btn whatsapp" id="iniWhats">Partilhar no WhatsApp</button>
+    <section class="cartao">
+      <h2>${gestor() ? 'Obras em curso' : 'As minhas obras'}</h2>
+      ${cartoesObra || '<p class="vazio">Ainda não há obras.</p>'}
+    </section>
+    <section class="cartao">
+      <div class="sec-cab"><h2>O meu ponto</h2><button class="btn pequeno primario" id="iniRegistar">+ Registar dias</button></div>
+      <div class="kpis ${equipa ? 'tres' : ''}">
+        <div class="kpi"><span class="kpi-val">${duracao(minHoje)}</span><span class="kpi-rot">Hoje</span></div>
+        <div class="kpi"><span class="kpi-val">${duracao(minSemana)}</span><span class="kpi-rot">Esta semana</span></div>
+        ${equipa}
       </div>
-    </section>
-    <section class="cartao">
-      <h2>Últimos 7 dias</h2>
-      <div class="colunas">${colunas}</div>
-    </section>
-    <section class="cartao">
-      <h2>Horas por obra · ${NOMES_MES[m.ini.getMonth()]}</h2>
-      ${barrasObra || '<p class="vazio">Ainda sem registos este mês.</p>'}
-      ${ultimo ? `<p class="ajuda">Último registo: ${esc(nomeObra(ultimo.obra_id))}, ${dataLonga(ultimo.entrada)}</p>` : ''}
-    </section>
-    ${equipa}`;
+    </section>`;
 }
 function ligarInicio() {
   const irDia = (k) => {
@@ -419,12 +422,13 @@ function ligarInicio() {
     } else desenhar();
   };
   $app.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => irDia(b.dataset.ir); });
+  $app.querySelectorAll('[data-obra]').forEach((b) => {
+    b.onclick = () => {
+      Object.assign(estado, { separador: 'obras', obraSel: b.dataset.obra, mat: null, fichAberto: false });
+      acao(async () => {}); window.scrollTo(0, 0);
+    };
+  });
   document.getElementById('iniRegistar').onclick = () => registarDia(chaveDia(new Date()));
-  document.getElementById('iniPdf').onclick = () => dialogoPdf('descarregar');
-  document.getElementById('iniWhats').onclick = () => dialogoPdf('partilhar');
-  $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
-  const irAdmin = document.getElementById('irAdmin');
-  if (irAdmin) irAdmin.onclick = () => { estado.separador = 'admin'; desenhar(); };
 }
 
 // ---------- Calendário ----------
@@ -1127,6 +1131,11 @@ async function abrirFicheiro(f) {
 // ---------- Material da obra (partilhado: todos veem e editam) ----------
 const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 't', 'L', 'saco', 'rolo', 'caixa', 'palete'];
 const fmtQtd = (n) => Number(n).toLocaleString('pt-PT', { maximumFractionDigits: 2 });
+// Material em falta: abaixo do stock mínimo definido, ou esgotado depois de já ter tido entradas
+function emFalta(m, st, movs = estado.mat?.movimentos ?? []) {
+  if (m.stock_minimo != null) return st <= Number(m.stock_minimo);
+  return st <= 0 && movs.some((x) => x.material_id === m.id && x.tipo === 'entrada');
+}
 function stock(materialId) {
   return (estado.mat?.movimentos ?? []).filter((m) => m.material_id === materialId)
     .reduce((s, m) => s + (m.tipo === 'entrada' ? 1 : -1) * Number(m.quantidade), 0);
@@ -1137,9 +1146,10 @@ function htmlMaterial(o) {
   const nomeMat = (id) => materiais.find((m) => m.id === id)?.nome ?? '?';
   const linhas = materiais.map((m) => {
     const st = stock(m.id);
+    const falta = emFalta(m, st);
     return `
       <div class="mat-linha">
-        <button class="mat-nome" data-mat="${m.id}"><strong>${esc(m.nome)}</strong><span class="${st < 0 ? 'negativo' : ''}">${st < 0 ? '⚠ ' : ''}Stock: ${fmtQtd(st)} ${esc(m.unidade)}</span></button>
+        <button class="mat-nome" data-mat="${m.id}"><strong>${esc(m.nome)}</strong><span class="${falta ? 'negativo' : ''}">${falta ? '⚠ ' : ''}Stock: ${fmtQtd(st)} ${esc(m.unidade)}${m.stock_minimo != null ? ` · mín. ${fmtQtd(m.stock_minimo)}` : ''}</span></button>
         <button class="btn pequeno mov-ent" data-mov="entrada" data-m="${m.id}" aria-label="Entrada de ${esc(m.nome)}">+ Entrada</button>
         <button class="btn pequeno mov-sai" data-mov="saida" data-m="${m.id}" aria-label="Saída de ${esc(m.nome)}">− Saída</button>
       </div>`;
@@ -1184,6 +1194,7 @@ function dialogoNovoMaterial(o) {
         <label>Unidade<select name="unidade">${UNIDADES.map((u) => `<option>${u}</option>`).join('')}</select></label>
         <label>Quantidade que entrou (opcional)<input name="qtd" type="number" min="0" step="0.01" inputmode="decimal" /></label>
       </div>
+      <label>Stock mínimo (opcional)<input name="minimo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Avisa quando for preciso pedir" /></label>
       <p class="erro" id="erroDlg"></p>
       <div class="botoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn primario">Guardar</button></div>
     </form>`;
@@ -1193,7 +1204,9 @@ function dialogoNovoMaterial(o) {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     try {
-      const m = await api.novoMaterial({ obra_id: o.id, nome: f.nome.trim(), unidade: f.unidade });
+      const novo = { obra_id: o.id, nome: f.nome.trim(), unidade: f.unidade };
+      if (f.minimo !== '') novo.stock_minimo = Number(f.minimo);
+      const m = await api.novoMaterial(novo);
       if (Number(f.qtd) > 0) await api.novoMovimento({ material_id: m.id, obra_id: o.id, tipo: 'entrada', quantidade: Number(f.qtd) });
       $dlg.close(); acao(async () => {});
     } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
@@ -1261,6 +1274,7 @@ function dialogoHistorico(o, mat) {
           <label>Nome<input name="nome" value="${esc(mat.nome)}" required /></label>
           <label>Unidade<select name="unidade">${UNIDADES.map((u) => `<option ${u === mat.unidade ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
         </div>
+        <label>Stock mínimo (avisa no painel quando for preciso pedir)<input name="minimo" type="number" min="0" step="0.01" inputmode="decimal" value="${mat.stock_minimo ?? ''}" /></label>
         <div class="botoes"><button type="button" class="btn perigo" id="apagarMat">Apagar material</button><button class="btn primario">Guardar</button></div>
       </details>
       <p class="erro" id="erroDlg"></p>
@@ -1278,7 +1292,43 @@ function dialogoHistorico(o, mat) {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     try {
-      await api.editarMaterial(mat.id, { nome: f.nome.trim(), unidade: f.unidade });
+      const campos = { nome: f.nome.trim(), unidade: f.unidade };
+      if (f.minimo !== String(mat.stock_minimo ?? '')) campos.stock_minimo = f.minimo === '' ? null : Number(f.minimo);
+      await api.editarMaterial(mat.id, campos);
+      $dlg.close(); acao(async () => {});
+    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+  };
+}
+
+// Cliente da obra: todos veem; gestores editam
+const temCliente = (o) => o.cliente || o.cliente_telefone || o.cliente_email;
+function htmlCliente(o) {
+  if (!temCliente(o)) return '';
+  const tel = (o.cliente_telefone ?? '').replace(/[^\d+]/g, '');
+  return `<div class="cliente">
+    <span>👤 <strong>${esc(o.cliente || 'Cliente')}</strong></span>
+    ${o.cliente_telefone ? `<a href="tel:${tel}">📞 ${esc(o.cliente_telefone)}</a>` : ''}
+    ${o.cliente_email ? `<a href="mailto:${esc(o.cliente_email)}">✉️ ${esc(o.cliente_email)}</a>` : ''}
+  </div>`;
+}
+function dialogoCliente(o) {
+  $dlg.innerHTML = `
+    <form id="fcl">
+      <h2>Cliente · ${esc(o.nome)}</h2>
+      <label>Nome do cliente<input name="cliente" value="${esc(o.cliente ?? '')}" placeholder="ex.: Sr. António Silva" /></label>
+      <label>Telemóvel<input name="telefone" type="tel" value="${esc(o.cliente_telefone ?? '')}" inputmode="tel" placeholder="ex.: 912 345 678" /></label>
+      <label>Email<input name="email" type="email" value="${esc(o.cliente_email ?? '')}" placeholder="ex.: cliente@email.pt" /></label>
+      <p class="ajuda">Todos os utilizadores veem o cliente e os contactos desta obra.</p>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn primario">Guardar</button></div>
+    </form>`;
+  $dlg.showModal();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  document.getElementById('fcl').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    try {
+      await api.editarObra(o.id, { cliente: f.cliente.trim() || null, cliente_telefone: f.telefone.trim() || null, cliente_email: f.email.trim() || null });
       $dlg.close(); acao(async () => {});
     } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
   };
@@ -1297,7 +1347,7 @@ function htmlPainelObraTrabalhador(o) {
   return `
     ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
     <button class="ligacao voltar" id="obVoltar">‹ Todas as obras</button>
-    <section class="cab-obra" style="border-left-color:${corObra(o.id)}"><h1>${esc(o.nome)}</h1></section>
+    <section class="cab-obra" style="border-left-color:${corObra(o.id)}"><h1>${esc(o.nome)}</h1>${htmlCliente(o)}</section>
     <section class="cartao">${cabMesObras()}</section>
     <section class="kpis">
       <div class="kpi"><span class="kpi-val">${duracao(min)}</span><span class="kpi-rot">As minhas horas no mês</span></div>
@@ -1338,7 +1388,9 @@ function htmlPainelObra() {
     <button class="ligacao voltar" id="obVoltar">‹ Todas as obras</button>
     <section class="cab-obra" style="border-left-color:${corObra(o.id)}">
       <h1>${esc(o.nome)}</h1>
+      ${htmlCliente(o)}
       <div class="botoes-esq">
+        <button class="btn pequeno" id="obCliente">${temCliente(o) ? 'Editar cliente' : '+ Cliente'}</button>
         <button class="btn pequeno" id="obRenomear">Mudar nome</button>
         <button class="btn pequeno" id="obArquivar">Arquivar</button>
       </div>
@@ -1377,6 +1429,7 @@ function ligarPainelObra() {
     return;
   }
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa, o.id, mes(estado.obraRef)); });
+  document.getElementById('obCliente').onclick = () => dialogoCliente(o);
   document.getElementById('obRenomear').onclick = () => {
     const nome = prompt('Novo nome da obra:', o.nome);
     if (nome && nome.trim() && nome.trim() !== o.nome) acao(() => api.renomearObra(o.id, nome.trim()));
