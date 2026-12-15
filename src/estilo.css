@@ -247,3 +247,58 @@ nav button.sep-admin { background: #fff1e0; color: #a14c00; border-left: 1px sol
 nav button.sep-admin.ativo { color: #a14c00; border-bottom-color: #e07a00; background: #ffe3c2; }
 .sep-num { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #c62828; color: #fff; font-size: .72rem; font-weight: 700; line-height: 18px; }
 .check.desligado { color: #1e8e3e; font-size: .9rem; }
+
+/* ---------- Modo escuro ---------- */
+html.escuro {
+  --fundo: #12161b; --linha: #2f3a46; --verde: #3fb36a; --vermelho: #f06262;
+  --sup: #1c232b; --sup2: #242d37; --texto: #e6ebf0; --suave: #a9b4bf; --realce: #7fb2ea; --borda: #3a4654;
+  color: var(--texto); color-scheme: dark;
+}
+:where(html.escuro) button, :where(html.escuro) a { color: inherit; }
+html.escuro body { background: var(--fundo); }
+html.escuro :where(nav, input, select, textarea, .btn, .cartao, .dia, .obra-item, dialog, .cel, .dia-chip span, .barra-sel,
+  .utilizador, .kpi, .chip, .cartao-obra, .cab-obra, .visor-cab, .visor-pe, dialog.visor > .erro) { background: var(--sup); color: var(--texto); }
+html.escuro .cartao .kpi { background: var(--sup2); }
+html.escuro :where(input, select, textarea, .btn, .dia-chip span, .col-trilho) { border-color: var(--borda); }
+html.escuro :where(.cartao, .kpi, .cartao-obra) { box-shadow: 0 1px 3px #0006; }
+html.escuro .dia-chip input:checked + span { background: var(--azul); color: #fff; }
+html.escuro .btn.whatsapp { background: #1f9e4f; border-color: #1f9e4f; }
+html.escuro .btn.perigo-cheio { background: #c62828; border-color: #c62828; }
+html.escuro .btn.primario { border-color: #2f6aa3; }
+html.escuro :where(.rotulo, h3, label, .nome-obra, .vazio, .ajuda, .dsem, .cel .h, .u-cab small, .ola p, .kpi-rot, .co-ult,
+  .dm-cab, .mat-nome span, h3.sub, .linha-mov small, .fase-info, .os-info, .cliente, .os-cli, nav button, .col-rot, dialog.ver-foto p) { color: var(--suave); }
+html.escuro :where(.kpi-val, .col-val, .lista-obras label.check, .interruptor) { color: var(--texto); }
+html.escuro nav button.ativo, html.escuro .ligacao, html.escuro details summary, html.escuro .cel.hoje .num, html.escuro .col-rot.hoje,
+html.escuro .cliente a, html.escuro .fich-abrir { color: var(--realce); }
+html.escuro .ligacao.claro { color: #fff; }
+html.escuro .ligacao.perigo { color: var(--vermelho); }
+html.escuro nav button.ativo { border-bottom-color: var(--realce); }
+html.escuro details.expansivel > summary::before { color: var(--realce); }
+html.escuro .cel.sel { border-color: var(--realce); }
+html.escuro dialog::backdrop { background: #000a; }
+html.escuro .demo { background: #3a2f10; color: #f0d68a; }
+html.escuro .erro.caixa, html.escuro .cel.marcado { background: #4a1d1d; }
+html.escuro .aviso-falta { background: #3a2f10; color: #f0d68a; }
+html.escuro .ok-falta, html.escuro .tudo-ok, html.escuro .tag.bom, html.escuro .estado-fase.concluida { background: #173823; color: #9be0b2; }
+html.escuro .alerta { background: #33250f; border-color: #6b4a1c; color: #f5d9a8; }
+html.escuro .alerta small { color: #d9bf94; }
+html.escuro .tag.mau { background: #4a1d1d; color: #f3a6a6; }
+html.escuro .estado-fase { background: #2a333d; color: #cfd8e1; }
+html.escuro .estado-fase.em_curso { background: #1c3350; color: #9cc3f0; }
+html.escuro :is(.bo-trilho, .foto) { background: #2a333d; }
+html.escuro .ficheiro { background: var(--sup2); border-color: #33404d; }
+html.escuro .ficheiro:hover { background: #2a3540; }
+html.escuro .em-breve { background: #1a2027; border-color: var(--borda); }
+html.escuro .chip { border-color: #6b5a2a; }
+html.escuro .cartao.destaque { border-color: #b07a00; }
+html.escuro .check.desligado { color: #6fcf8f; }
+html.escuro nav button.sep-admin { background: #33250f; color: #ffb86b; border-left-color: #5a3d1a; }
+html.escuro nav button.sep-admin.ativo { background: #4a3416; color: #ffb86b; border-bottom-color: #ff9a2e; }
+html.escuro .escolha-tema span { background: var(--sup2); border-color: var(--borda); }
+
+/* Escolha do tema (Definições) */
+.escolha-tema { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.escolha-tema label { display: block; }
+.escolha-tema input { position: absolute; opacity: 0; width: 0; }
+.escolha-tema span { display: block; text-align: center; padding: 10px 4px; border: 1px solid #c5ced8; border-radius: 10px; background: #fff; cursor: pointer; }
+.escolha-tema input:checked + span, html.escuro .escolha-tema input:checked + span { background: var(--azul); color: #fff; border-color: var(--azul); }

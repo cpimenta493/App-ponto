@@ -1,4 +1,5 @@
 import './estilo.css';
+import { lerTema, gravarTema } from './tema.js';
 import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
 import { comprimir } from './imagem.js';
@@ -608,6 +609,14 @@ function htmlDefinicoes() {
   const eu = estado.eu ?? {};
   return `
     <section class="cartao">
+      <h2>Aspeto</h2>
+      <div class="escolha-tema" role="radiogroup" aria-label="Tema">
+        ${[['claro', '☀️ Claro'], ['escuro', '🌙 Escuro'], ['auto', '📱 Automático']].map(([v, r]) => `
+          <label><input type="radio" name="tema" value="${v}" ${lerTema() === v ? 'checked' : ''} /><span>${r}</span></label>`).join('')}
+      </div>
+      <p class="ajuda">Automático segue o modo claro/escuro do telemóvel. Fica guardado neste dispositivo.</p>
+    </section>
+    <section class="cartao">
       <h2>A minha conta</h2>
       <p class="ajuda">Entra com: <strong>${esc(eu.utilizador ?? eu.email ?? '')}</strong></p>
       <label>O meu email${eu.utilizador ? ' (fica guardado para contacto)' : ' de contacto'}
@@ -644,6 +653,7 @@ function htmlDefinicoes() {
     </section>`;
 }
 function ligarDefinicoes() {
+  $app.querySelectorAll('input[name=tema]').forEach((r) => { r.onchange = () => gravarTema(r.value); });
   const msgEm = document.getElementById('contaEmailMsg');
   document.getElementById('contaEmailGravar').onclick = async () => {
     const v = document.getElementById('contaEmail').value.trim();
