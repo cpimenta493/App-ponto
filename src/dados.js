@@ -98,6 +98,14 @@ function supabaseApi() {
       ]);
       return { fases, materiais, movimentos };
     },
+    // ---- Diário de obra (partilhado) ----
+    async diario(obraId) {
+      const { data, error } = await sb.from('diario_obra').select('*').eq('obra_id', obraId).order('data', { ascending: false }).order('criado_em', { ascending: false });
+      erro(error); return data;
+    },
+    async novoTopico(t) { const { error } = await sb.from('diario_obra').insert(t); erro(error); },
+    async editarTopico(id, campos) { const { error } = await sb.from('diario_obra').update(campos).eq('id', id); erro(error); },
+    async apagarTopico(id) { const { error } = await sb.from('diario_obra').delete().eq('id', id); erro(error); },
     // ---- Fases de obra e fotos (partilhado) ----
     async fases(obraId) {
       const { data, error } = await sb.from('fases').select('*').eq('obra_id', obraId).order('ordem').order('criado_em');
@@ -277,6 +285,16 @@ function demoApi() {
       gravar('movimentos', ler('movimentos', []).map((m) => (m.id === mid ? { ...m, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : m)));
     },
     async apagarMovimento(mid) { gravar('movimentos', ler('movimentos', []).filter((m) => m.id !== mid)); },
+    async diario(obraId) {
+      return ler('diario', []).filter((t) => t.obra_id === obraId)
+        .sort((a, b) => b.data.localeCompare(a.data) || b.criado_em.localeCompare(a.criado_em));
+    },
+    async novoTopico(t) { gravar('diario', [...ler('diario', []), { id: id(), resolvido: false, criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString(), ...t }]); },
+    async editarTopico(tid, campos) {
+      const quem = ler('sessao', {}).id;
+      gravar('diario', ler('diario', []).map((t) => (t.id === tid ? { ...t, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : t)));
+    },
+    async apagarTopico(tid) { gravar('diario', ler('diario', []).filter((t) => t.id !== tid)); },
     async resumoObras() { return { fases: ler('fases', []), materiais: ler('materiais', []), movimentos: ler('movimentos', []) }; },
     async fases(obraId) { return ler('fases', []).filter((f) => f.obra_id === obraId).sort((a, b) => a.ordem - b.ordem); },
     async novasFases(lista) {

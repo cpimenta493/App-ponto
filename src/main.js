@@ -74,8 +74,11 @@ async function recarregar() {
       api.materiais(estado.obraSel), api.movimentos(estado.obraSel), api.fases(estado.obraSel), api.fotos(estado.obraSel),
     ]);
     // Ficheiros: se a tabela ainda não existir (SQL 007 por correr), o resto do painel continua a funcionar
-    const ficheiros = await api.ficheiros(estado.obraSel).catch(() => null);
-    estado.mat = { materiais, movimentos, fases, fotos, ficheiros };
+    const [ficheiros, diario] = await Promise.all([
+      api.ficheiros(estado.obraSel).catch(() => null),
+      api.diario(estado.obraSel).catch(() => null), // null = tabela ainda não criada (SQL 011)
+    ]);
+    estado.mat = { materiais, movimentos, fases, fotos, ficheiros, diario };
   }
   desenhar();
 }
@@ -167,7 +170,7 @@ function desenhar() {
       ${estado.eu?.admin ? botaoSep('admin', 'Admin', (estado.equipa ?? []).filter((t) => t.pendente).length) : ''}
     </div></nav>
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
-  document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
+  document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, secAbertas: {}, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
   ({ inicio: ligarInicio, calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
 }
@@ -479,7 +482,7 @@ function ligarInicio() {
   $app.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => irDia(b.dataset.ir); });
   $app.querySelectorAll('[data-obra]').forEach((b) => {
     b.onclick = () => {
-      Object.assign(estado, { separador: 'obras', obraSel: b.dataset.obra, mat: null, fichAberto: false });
+      Object.assign(estado, { separador: 'obras', obraSel: b.dataset.obra, mat: null, fichAberto: false, secAbertas: {} });
       acao(async () => {}); window.scrollTo(0, 0);
     };
   });
@@ -1008,7 +1011,7 @@ function htmlListaObras() {
 }
 function ligarListaObras() {
   ligarMesObras();
-  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; estado.mat = null; estado.fichAberto = false; acao(async () => {}); window.scrollTo(0, 0); }; });
+  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; estado.mat = null; estado.fichAberto = false; estado.secAbertas = {}; acao(async () => {}); window.scrollTo(0, 0); }; });
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
   const fo = document.getElementById('fo');
   if (fo) fo.onsubmit = (ev) => {
@@ -1314,6 +1317,92 @@ async function abrirFicheiro(f) {
   }
 }
 
+// ---------- Diário de obra (partilhado) ----------
+const secAberta = (id) => (estado.secAbertas?.[id] ? 'open' : '');
+const PRIORIDADES = {
+  alta: { rot: 'Alta', cls: 'mau', ic: '🔴' },
+  media: { rot: 'Média', cls: 'aviso', ic: '🟠' },
+  baixa: { rot: 'Baixa', cls: 'info', ic: '🔵' },
+};
+function htmlDiario(o) {
+  if (!estado.mat) return '';
+  const lista = estado.mat.diario;
+  if (lista === null) {
+    return `<details class="cartao expansivel" data-sec="diario" ${secAberta('diario')}><summary><h2>Diário de obra</h2></summary>
+      <p class="vazio">O diário ainda não está ativo. O administrador tem de correr o ficheiro 011_diario.sql no Supabase.</p></details>`;
+  }
+  const filtro = estado.filtroDiario ?? 'todas';
+  const visiveis = lista.filter((t) => filtro === 'todas' || (filtro === 'abertos' ? !t.resolvido : t.prioridade === filtro));
+  const dias = new Map();
+  for (const t of visiveis) { if (!dias.has(t.data)) dias.set(t.data, []); dias.get(t.data).push(t); }
+  const ordem = { alta: 0, media: 1, baixa: 2 };
+  const blocos = [...dias].map(([d, ts]) => `
+    <div class="diario-dia">
+      <p class="diario-data">${dataLonga(new Date(`${d}T12:00`))}</p>
+      ${ts.sort((a, b) => a.resolvido - b.resolvido || ordem[a.prioridade] - ordem[b.prioridade]).map((t) => `
+        <button class="topico ${t.resolvido ? 'resolvido' : ''}" data-topico="${t.id}">
+          <span class="tag prio ${PRIORIDADES[t.prioridade].cls}">${PRIORIDADES[t.prioridade].rot}</span>
+          <span class="topico-txt">${esc(t.texto)}</span>
+          <small>${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}</small>
+        </button>`).join('')}
+    </div>`).join('');
+  const nAlta = lista.filter((t) => t.prioridade === 'alta' && !t.resolvido).length;
+  const filtros = [['todas', 'Todos'], ['abertos', 'Por resolver'], ['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']];
+  return `
+    <details class="cartao expansivel" data-sec="diario" ${secAberta('diario')}>
+      <summary><h2>Diário de obra</h2><span class="resumo-exp">${nAlta ? `<span class="tag mau">${nAlta} alta</span>` : lista.length || ''}</span></summary>
+      <button class="btn primario" id="diarioNovo">+ Tópico</button>
+      ${lista.length ? `<div class="filtros-diario">${filtros.map(([v, r]) => `<button class="chip ${filtro === v ? 'sel' : ''}" data-filtro="${v}">${r}</button>`).join('')}</div>` : ''}
+      ${blocos || `<p class="vazio">${lista.length ? 'Nenhum tópico com este filtro.' : 'Ainda não há tópicos. Aponte o que aconteceu em cada dia e dê-lhe uma prioridade.'}</p>`}
+      <p class="ajuda">Diário partilhado: quem tem acesso à obra vê e pode editar.</p>
+    </details>`;
+}
+function ligarDiario(o) {
+  const novo = document.getElementById('diarioNovo');
+  if (!novo) return;
+  novo.onclick = () => dialogoTopico(o);
+  $app.querySelectorAll('[data-topico]').forEach((b) => { b.onclick = () => dialogoTopico(o, estado.mat.diario.find((t) => t.id === b.dataset.topico)); });
+  $app.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { estado.filtroDiario = b.dataset.filtro; estado.secAbertas = { ...estado.secAbertas, diario: true }; desenhar(); }; });
+}
+function dialogoTopico(o, t = null) {
+  const prio = t?.prioridade ?? 'media';
+  $dlg.innerHTML = `
+    <form id="fdi">
+      <h2>${t ? 'Tópico do diário' : 'Novo tópico'} · ${esc(o.nome)}</h2>
+      <label>Dia<input type="date" name="data" required value="${t?.data ?? chaveDia(new Date())}" /></label>
+      <label>Tópico<textarea name="texto" rows="3" required placeholder="ex.: Chegou o betão para a laje; falta confirmar a grua para quinta">${esc(t?.texto ?? '')}</textarea></label>
+      <div><p class="rotulo">Prioridade</p>
+        <div class="escolha-tema prio-escolha">${Object.entries(PRIORIDADES).map(([k, p]) => `
+          <label><input type="radio" name="prioridade" value="${k}" ${k === prio ? 'checked' : ''} /><span class="p-${k}">${p.ic} ${p.rot}</span></label>`).join('')}</div>
+      </div>
+      ${t ? `<label class="check"><input type="checkbox" name="resolvido" ${t.resolvido ? 'checked' : ''} /> Resolvido</label>
+        <p class="ajuda">Criado por ${esc(nomeTrab(t.criado_por))}${t.alterado_por ? ` · alterado por ${esc(nomeTrab(t.alterado_por))}` : ''}</p>` : ''}
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes">
+        ${t ? '<button type="button" class="btn perigo" id="apagarTop">Apagar</button>' : ''}
+        <button type="button" class="btn" id="cancelar">Cancelar</button>
+        <button class="btn primario">Guardar</button>
+      </div>
+    </form>`;
+  $dlg.showModal();
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  const ap = document.getElementById('apagarTop');
+  if (ap) ap.onclick = () => { if (confirm('Apagar este tópico do diário?')) { $dlg.close(); acao(() => api.apagarTopico(t.id)); } };
+  document.getElementById('fdi').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const campos = { data: f.get('data'), texto: f.get('texto').trim(), prioridade: f.get('prioridade') };
+    try {
+      if (!campos.texto) throw new Error('Escreva o tópico.');
+      if (t) await api.editarTopico(t.id, { ...campos, resolvido: f.get('resolvido') === 'on' });
+      else await api.novoTopico({ obra_id: o.id, ...campos });
+      $dlg.close();
+      estado.secAbertas = { ...estado.secAbertas, diario: true };
+      acao(async () => {});
+    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+  };
+}
+
 // ---------- Material da obra (partilhado: todos veem e editam) ----------
 const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 't', 'L', 'saco', 'rolo', 'caixa', 'palete'];
 const fmtQtd = (n) => Number(n).toLocaleString('pt-PT', { maximumFractionDigits: 2 });
@@ -1327,7 +1416,7 @@ function stock(materialId) {
     .reduce((s, m) => s + (m.tipo === 'entrada' ? 1 : -1) * Number(m.quantidade), 0);
 }
 function htmlMaterial(o) {
-  if (!estado.mat) return '<section class="cartao"><h2>Material</h2><p class="vazio">A carregar…</p></section>';
+  if (!estado.mat) return '';
   const { materiais, movimentos } = estado.mat;
   const nomeMat = (id) => materiais.find((m) => m.id === id)?.nome ?? '?';
   const linhas = materiais.map((m) => {
@@ -1346,13 +1435,15 @@ function htmlMaterial(o) {
       <span class="${m.tipo}">${m.tipo === 'entrada' ? '+' : '−'}${fmtQtd(m.quantidade)} ${esc(materiais.find((x) => x.id === m.material_id)?.unidade ?? '')} ${esc(nomeMat(m.material_id))}</span>
       <small>${esc(nomeTrab(m.criado_por))}</small>
     </button>`).join('');
+  const nFalta = materiais.filter((m) => emFalta(m, stock(m.id))).length;
   return `
-    <section class="cartao">
-      <div class="sec-cab"><h2>Material</h2><button class="btn pequeno primario" id="matNovo">+ Material</button></div>
+    <details class="cartao expansivel" data-sec="material" ${secAberta('material')}>
+      <summary><h2>Material</h2><span class="resumo-exp">${nFalta ? `<span class="tag mau">📦 ${nFalta} em falta</span>` : materiais.length || ''}</span></summary>
       ${linhas || '<p class="vazio">Ainda não há material nesta obra.</p>'}
+      <button class="btn primario" id="matNovo">+ Material</button>
       ${ultimos ? `<h3 class="sub">Últimos movimentos</h3>${ultimos}` : ''}
       <p class="ajuda">Material partilhado: todos veem e podem editar. Cada movimento guarda quem o registou.</p>
-    </section>`;
+    </details>`;
 }
 function ligarMaterial(o) {
   const novo = document.getElementById('matNovo');
@@ -1548,6 +1639,7 @@ function htmlPainelObraTrabalhador(o) {
       </div>
     </details>
     ${htmlFicheiros(o)}
+    ${htmlDiario(o)}
     ${htmlMaterial(o)}
     ${htmlFases(o)}`;
 }
@@ -1598,6 +1690,7 @@ function htmlPainelObra() {
     </section>
     ${recentes ? `<details class="cartao expansivel"><summary><h2>Registos recentes</h2></summary>${recentes}</details>` : ''}
     ${htmlFicheiros(o)}
+    ${htmlDiario(o)}
     ${htmlMaterial(o)}
     ${htmlFases(o)}`;
 }
@@ -1606,7 +1699,10 @@ function ligarPainelObra() {
   ligarMesObras();
   document.getElementById('obVoltar').onclick = () => { estado.obraSel = null; desenhar(); };
   ligarFicheiros(o);
+  ligarDiario(o);
   ligarMaterial(o);
+  // Secções expansíveis: fechadas por defeito, mas mantêm-se abertas enquanto se trabalha nesta obra
+  $app.querySelectorAll('details[data-sec]').forEach((d) => { d.ontoggle = () => { (estado.secAbertas ??= {})[d.dataset.sec] = d.open; }; });
   ligarFases(o);
   if (!gestor()) {
     // PDF/WhatsApp só com as minhas horas desta obra

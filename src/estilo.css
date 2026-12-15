@@ -413,3 +413,23 @@ dialog.visor > .erro:empty { display: none; }
 .alerta-item .alerta { border: 0; border-radius: 0; background: none; flex: 1; min-width: 0; }
 .limpar-alerta { flex: none; width: 44px; border: 0; background: none; color: var(--aviso-suave); font-size: 1rem; cursor: pointer; display: grid; place-items: center; }
 .limpar-alerta:hover, .limpar-alerta:active { color: var(--aviso-texto); background: color-mix(in srgb, var(--aviso-texto) 8%, transparent); }
+
+/* Diário de obra */
+.tag.aviso { background: var(--aviso-fundo); color: var(--aviso-texto); border: 1px solid var(--aviso-borda); }
+.tag.info { background: var(--info-fundo); color: var(--info-texto); }
+.filtros-diario { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.filtros-diario .chip { border-color: var(--borda); white-space: nowrap; flex: none; }
+.chip.sel { background: var(--azul); color: #fff; border-color: var(--azul); }
+.diario-dia { display: grid; gap: 6px; }
+.diario-data { margin: 6px 0 0; font-size: .8rem; font-weight: 700; color: var(--suave); }
+.diario-data::first-letter { text-transform: uppercase; }
+.topico { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; width: 100%; text-align: left; background: var(--sup2);
+  border: 0; border-radius: var(--raio-p); padding: 10px 12px; font: inherit; color: var(--texto); cursor: pointer; }
+.topico .tag { grid-row: span 2; align-self: start; }
+.topico-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.topico small { color: var(--fraco); font-size: .75rem; }
+.topico.resolvido { opacity: .6; }
+.topico.resolvido .topico-txt { text-decoration: line-through; }
+.prio-escolha input:checked + span.p-alta { background: var(--vermelho); border-color: var(--vermelho); }
+.prio-escolha input:checked + span.p-media { background: var(--laranja); border-color: var(--laranja); }
+.prio-escolha input:checked + span.p-baixa { background: var(--azul); border-color: var(--azul); }
