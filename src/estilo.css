@@ -433,3 +433,7 @@ dialog.visor > .erro:empty { display: none; }
 .prio-escolha input:checked + span.p-alta { background: var(--vermelho); border-color: var(--vermelho); }
 .prio-escolha input:checked + span.p-media { background: var(--laranja); border-color: var(--laranja); }
 .prio-escolha input:checked + span.p-baixa { background: var(--azul); border-color: var(--azul); }
+/* Aviso de nova versão */
+.aviso-versao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 16px 0;
+  padding: 10px 12px; background: var(--info-fundo); color: var(--info-texto); border-radius: var(--raio-p); font-size: .9rem; }
+.versao-app { text-align: center; }

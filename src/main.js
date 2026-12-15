@@ -2,6 +2,7 @@ import './estilo.css';
 import { lerTema, gravarTema } from './tema.js';
 import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
+import { BUILD, novaVersao } from './versao.js';
 import { comprimir } from './imagem.js';
 import { api, MODO_DEMO } from './dados.js';
 import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre, semanasEntre } from './tempo.js';
@@ -27,7 +28,11 @@ function semAcesso(eu) {
   if (eu && eu.ativo === false) return 'A sua conta está desativada. Fale com o administrador.';
   return '';
 }
+function verificarVersao() {
+  novaVersao().then((v) => { if (v) { estado.versaoNova = v; if (estado.user) desenhar(); } }).catch(() => {});
+}
 async function iniciar() {
+  verificarVersao();
   estado.user = await api.sessao();
   if (!estado.user) return ecraEntrar();
   estado.eu = await api.eu(estado.user.id);
@@ -78,7 +83,8 @@ async function recarregar() {
       api.ficheiros(estado.obraSel).catch(() => null),
       api.diario(estado.obraSel).catch(() => null), // null = tabela ainda não criada (SQL 011)
     ]);
-    estado.mat = { materiais, movimentos, fases, fotos, ficheiros, diario };
+    const fotosDiario = diario ? await api.fotosDiario(estado.obraSel).catch(() => null) : null; // null = falta o SQL 012
+    estado.mat = { materiais, movimentos, fases, fotos, ficheiros, diario, fotosDiario };
   }
   desenhar();
 }
@@ -169,9 +175,20 @@ function desenhar() {
       ${botaoSep('definicoes', 'Definições')}
       ${estado.eu?.admin ? botaoSep('admin', 'Admin', (estado.equipa ?? []).filter((t) => t.pendente).length) : ''}
     </div></nav>
+    ${estado.versaoNova && !estado.versaoAdiada ? `
+      <div class="aviso-versao" role="status">
+        <span>🆕 Há uma nova versão da app (build ${estado.versaoNova.build}).</span>
+        <div class="botoes-esq"><button class="btn pequeno" id="versaoDepois">Depois</button><button class="btn pequeno primario" id="versaoAtualizar">Atualizar</button></div>
+      </div>` : ''}
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, secAbertas: {}, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
+  const vAt = document.getElementById('versaoAtualizar');
+  if (vAt) {
+    // Abre o APK novo no browser do telemóvel: descarrega e instala por cima (os dados mantêm-se)
+    vAt.onclick = () => window.open(estado.versaoNova.url, '_system');
+    document.getElementById('versaoDepois').onclick = () => { estado.versaoAdiada = true; desenhar(); };
+  }
   ({ inicio: ligarInicio, calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
 }
 
@@ -657,6 +674,7 @@ function htmlDefinicoes() {
       </div>
       <p class="ajuda">Automático segue o modo claro/escuro do telemóvel. Fica guardado neste dispositivo.</p>
     </section>
+    ${BUILD ? `<p class="ajuda versao-app">ObraFácil · versão build ${BUILD}</p>` : ''}
     <section class="cartao">
       <h2>A minha conta</h2>
       <p class="ajuda">Entra com: <strong>${esc(eu.utilizador ?? eu.email ?? '')}</strong></p>
@@ -1343,7 +1361,7 @@ function htmlDiario(o) {
         <button class="topico ${t.resolvido ? 'resolvido' : ''}" data-topico="${t.id}">
           <span class="tag prio ${PRIORIDADES[t.prioridade].cls}">${PRIORIDADES[t.prioridade].rot}</span>
           <span class="topico-txt">${esc(t.texto)}</span>
-          <small>${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}</small>
+          <small>${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}${(() => { const n = (estado.mat.fotosDiario ?? []).filter((f) => f.topico_id === t.id).length; return n ? ` · 📷 ${n}` : ''; })()}</small>
         </button>`).join('')}
     </div>`).join('');
   const nAlta = lista.filter((t) => t.prioridade === 'alta' && !t.resolvido).length;
@@ -1366,6 +1384,8 @@ function ligarDiario(o) {
 }
 function dialogoTopico(o, t = null) {
   const prio = t?.prioridade ?? 'media';
+  const fotosT = t ? (estado.mat.fotosDiario ?? []).filter((f) => f.topico_id === t.id) : [];
+  let pendentes = []; // fotos escolhidas num tópico novo (enviadas depois de gravar)
   $dlg.innerHTML = `
     <form id="fdi">
       <h2>${t ? 'Tópico do diário' : 'Novo tópico'} · ${esc(o.nome)}</h2>
@@ -1375,6 +1395,11 @@ function dialogoTopico(o, t = null) {
         <div class="escolha-tema prio-escolha">${Object.entries(PRIORIDADES).map(([k, p]) => `
           <label><input type="radio" name="prioridade" value="${k}" ${k === prio ? 'checked' : ''} /><span class="p-${k}">${p.ic} ${p.rot}</span></label>`).join('')}</div>
       </div>
+      ${estado.mat.fotosDiario === null ? '' : `<div>
+        <p class="rotulo">Fotos${t ? ` (${fotosT.length})` : ''}</p>
+        ${t ? `<div class="fotos" id="fotosTop">${fotosT.map((x) => `<button type="button" class="foto" data-fotod="${x.id}"><span class="foto-load"></span></button>`).join('')}</div>` : '<p class="ajuda" id="fotosEscolhidas"></p>'}
+        <label class="btn btn-foto">📷 Adicionar fotos<input type="file" accept="image/*" multiple id="novaFotoTop" hidden /></label>
+      </div>`}
       ${t ? `<label class="check"><input type="checkbox" name="resolvido" ${t.resolvido ? 'checked' : ''} /> Resolvido</label>
         <p class="ajuda">Criado por ${esc(nomeTrab(t.criado_por))}${t.alterado_por ? ` · alterado por ${esc(nomeTrab(t.alterado_por))}` : ''}</p>` : ''}
       <p class="erro" id="erroDlg"></p>
@@ -1387,7 +1412,37 @@ function dialogoTopico(o, t = null) {
   $dlg.showModal();
   document.getElementById('cancelar').onclick = () => $dlg.close();
   const ap = document.getElementById('apagarTop');
-  if (ap) ap.onclick = () => { if (confirm('Apagar este tópico do diário?')) { $dlg.close(); acao(() => api.apagarTopico(t.id)); } };
+  if (ap) ap.onclick = () => { if (confirm('Apagar este tópico do diário e as suas fotos?')) { $dlg.close(); acao(() => api.apagarTopico(t.id)); } };
+  const erroEl = document.getElementById('erroDlg');
+  const enviarFotos = async (top, lista) => {
+    for (const fich of lista) {
+      const blob = await comprimir(fich, MODO_DEMO ? 800 : 1600, MODO_DEMO ? 0.6 : 0.8);
+      await api.enviarFotoDiario(top, blob);
+    }
+  };
+  if (t && fotosT.length) {
+    api.urlsFotos(fotosT).then((urls) => {
+      $dlg.querySelectorAll('[data-fotod]').forEach((b) => {
+        const url = urls[b.dataset.fotod];
+        if (url) b.innerHTML = `<img src="${url}" alt="" loading="lazy" />`;
+        b.onclick = () => verFotoDiario(o, t, fotosT.find((x) => x.id === b.dataset.fotod), url);
+      });
+    }).catch((e) => { erroEl.textContent = e.message; });
+  }
+  const inFoto = document.getElementById('novaFotoTop');
+  if (inFoto) {
+    inFoto.onchange = async (ev) => {
+      const lista = [...ev.target.files];
+      if (!lista.length) return;
+      if (!t) { pendentes = lista; document.getElementById('fotosEscolhidas').textContent = `${lista.length} foto(s) escolhida(s): são enviadas ao guardar.`; return; }
+      erroEl.classList.add('ok'); erroEl.textContent = `A enviar ${lista.length} foto(s)…`;
+      try {
+        await enviarFotos(t, lista);
+        estado.mat.fotosDiario = await api.fotosDiario(o.id);
+        dialogoTopico(o, t);
+      } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+    };
+  }
   document.getElementById('fdi').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target);
@@ -1395,11 +1450,31 @@ function dialogoTopico(o, t = null) {
     try {
       if (!campos.texto) throw new Error('Escreva o tópico.');
       if (t) await api.editarTopico(t.id, { ...campos, resolvido: f.get('resolvido') === 'on' });
-      else await api.novoTopico({ obra_id: o.id, ...campos });
+      else {
+        const novo = await api.novoTopico({ obra_id: o.id, ...campos });
+        if (pendentes.length) { erroEl.classList.add('ok'); erroEl.textContent = `A enviar ${pendentes.length} foto(s)…`; await enviarFotos(novo, pendentes); }
+      }
       $dlg.close();
       estado.secAbertas = { ...estado.secAbertas, diario: true };
       acao(async () => {});
-    } catch (e) { document.getElementById('erroDlg').textContent = e.message; }
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
+}
+function verFotoDiario(o, t, foto, url) {
+  const v = document.createElement('dialog');
+  v.className = 'ver-foto';
+  v.innerHTML = `<img src="${url}" alt="" /><p>${esc(nomeTrab(foto.criado_por))} · ${dataLonga(foto.criado_em)}</p>
+    <div class="botoes"><button class="btn perigo" id="apagarFotoD">Apagar foto</button><button class="btn" id="fecharFotoD">Fechar</button></div>`;
+  document.body.appendChild(v);
+  v.showModal();
+  const fechar = () => { v.close(); v.remove(); };
+  v.querySelector('#fecharFotoD').onclick = fechar;
+  v.querySelector('#apagarFotoD').onclick = async () => {
+    if (!confirm('Apagar esta foto?')) return;
+    await api.apagarFotoDiario(foto);
+    fechar();
+    estado.mat.fotosDiario = estado.mat.fotosDiario.filter((x) => x.id !== foto.id);
+    dialogoTopico(o, t);
   };
 }
 

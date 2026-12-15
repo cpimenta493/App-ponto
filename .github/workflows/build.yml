@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          VITE_BUILD: ${{ github.run_number }}   # número da versão (para o aviso de nova versão)
       - uses: actions/upload-pages-artifact@v4
         with: { path: dist }
       - uses: actions/upload-artifact@v5

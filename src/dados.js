@@ -103,9 +103,28 @@ function supabaseApi() {
       const { data, error } = await sb.from('diario_obra').select('*').eq('obra_id', obraId).order('data', { ascending: false }).order('criado_em', { ascending: false });
       erro(error); return data;
     },
-    async novoTopico(t) { const { error } = await sb.from('diario_obra').insert(t); erro(error); },
+    async novoTopico(t) { const { data, error } = await sb.from('diario_obra').insert(t).select().single(); erro(error); return data; },
+    async fotosDiario(obraId) {
+      const { data, error } = await sb.from('fotos_diario').select('*').eq('obra_id', obraId).order('criado_em');
+      erro(error); return data;
+    },
+    async enviarFotoDiario(topico, blob) {
+      const caminho = `${topico.obra_id}/diario/${topico.id}/${crypto.randomUUID()}.jpg`;
+      const up = await sb.storage.from('fotos').upload(caminho, blob, { contentType: 'image/jpeg' });
+      erro(up.error);
+      const { error } = await sb.from('fotos_diario').insert({ topico_id: topico.id, obra_id: topico.obra_id, caminho });
+      erro(error);
+    },
+    async apagarFotoDiario(foto) {
+      await sb.storage.from('fotos').remove([foto.caminho]);
+      const { error } = await sb.from('fotos_diario').delete().eq('id', foto.id); erro(error);
+    },
     async editarTopico(id, campos) { const { error } = await sb.from('diario_obra').update(campos).eq('id', id); erro(error); },
-    async apagarTopico(id) { const { error } = await sb.from('diario_obra').delete().eq('id', id); erro(error); },
+    async apagarTopico(id) {
+      const { data: fotos } = await sb.from('fotos_diario').select('caminho').eq('topico_id', id);
+      if (fotos?.length) await sb.storage.from('fotos').remove(fotos.map((f) => f.caminho));
+      const { error } = await sb.from('diario_obra').delete().eq('id', id); erro(error);
+    },
     // ---- Fases de obra e fotos (partilhado) ----
     async fases(obraId) {
       const { data, error } = await sb.from('fases').select('*').eq('obra_id', obraId).order('ordem').order('criado_em');
@@ -289,12 +308,25 @@ function demoApi() {
       return ler('diario', []).filter((t) => t.obra_id === obraId)
         .sort((a, b) => b.data.localeCompare(a.data) || b.criado_em.localeCompare(a.criado_em));
     },
-    async novoTopico(t) { gravar('diario', [...ler('diario', []), { id: id(), resolvido: false, criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString(), ...t }]); },
+    async novoTopico(t) {
+      const novo = { id: id(), resolvido: false, criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString(), ...t };
+      gravar('diario', [...ler('diario', []), novo]); return novo;
+    },
+    async fotosDiario(obraId) { return ler('fotosDiario', []).filter((f) => f.obra_id === obraId); },
+    async enviarFotoDiario(topico, blob) {
+      const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      const foto = { id: id(), topico_id: topico.id, obra_id: topico.obra_id, caminho: url, criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString() };
+      try { gravar('fotosDiario', [...ler('fotosDiario', []), foto]); } catch { throw new Error('Sem espaço no modo demonstração para mais fotos.'); }
+    },
+    async apagarFotoDiario(foto) { gravar('fotosDiario', ler('fotosDiario', []).filter((f) => f.id !== foto.id)); },
     async editarTopico(tid, campos) {
       const quem = ler('sessao', {}).id;
       gravar('diario', ler('diario', []).map((t) => (t.id === tid ? { ...t, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : t)));
     },
-    async apagarTopico(tid) { gravar('diario', ler('diario', []).filter((t) => t.id !== tid)); },
+    async apagarTopico(tid) {
+      gravar('diario', ler('diario', []).filter((t) => t.id !== tid));
+      gravar('fotosDiario', ler('fotosDiario', []).filter((f) => f.topico_id !== tid));
+    },
     async resumoObras() { return { fases: ler('fases', []), materiais: ler('materiais', []), movimentos: ler('movimentos', []) }; },
     async fases(obraId) { return ler('fases', []).filter((f) => f.obra_id === obraId).sort((a, b) => a.ordem - b.ordem); },
     async novasFases(lista) {
