@@ -440,3 +440,8 @@ dialog.visor > .erro:empty { display: none; }
 /* Sem rede / por enviar */
 .aviso-rede { margin: 10px 16px 0; padding: 10px 12px; background: var(--aviso-fundo); color: var(--aviso-texto); border-left: 4px solid var(--admin-forte); border-radius: var(--raio-p); font-size: .88rem; }
 .aviso-rede .ligacao { padding: 0; color: inherit; font-weight: 700; }
+/* Admin: sons por pessoa */
+.tabela-sons { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 14px; align-items: center; font-size: .9rem; }
+.tabela-sons strong { font-size: .78rem; color: var(--suave); text-align: center; }
+.tabela-sons label.check { justify-content: center; }
+.ts-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

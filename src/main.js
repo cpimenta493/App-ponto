@@ -3,6 +3,7 @@ import { lerTema, gravarTema } from './tema.js';
 import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
 import { BUILD, novaVersao } from './versao.js';
+import { tocar } from './sons.js';
 import { comprimir } from './imagem.js';
 import { api as apiRede, MODO_DEMO } from './dados.js';
 import { comOffline } from './offline.js';
@@ -41,6 +42,14 @@ async function sincronizar() {
 window.addEventListener('online', () => { sincronizar().then(() => estado.user && recarregar()).catch(() => {}); });
 window.addEventListener('offline', () => { if (estado.user) desenhar(); });
 if (!NATIVO && 'serviceWorker' in navigator && !import.meta.env.DEV) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+// Sons dos botões "Registar dias" e "WhatsApp" (cada um pode ser desligado pelo administrador; ligado por defeito)
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest?.('button, label.btn');
+  if (!b || !estado.eu) return;
+  if ((b.id === 'iniRegistar' || b.id === 'btnDia') && estado.eu.som_registar !== false) tocar('registar');
+  else if (b.classList.contains('whatsapp') && estado.eu.som_whatsapp !== false) tocar('whatsapp');
+}, true);
 
 function verificarVersao() {
   novaVersao().then((v) => { if (v) { estado.versaoNova = v; if (estado.user) desenhar(); } }).catch(() => {});
@@ -840,7 +849,19 @@ function htmlAdmin() {
       </div>
       <p class="ajuda">Horas registadas por cada pessoa neste mês. Uma conta desativada deixa de entrar. Os trabalhadores só veem o Calendário (o seu ponto) e as Definições; ligue "Acesso a Obras" para verem também o Início e a aba Obras.</p>
     </section>
-    <section class="lista-utilizadores">${linhas || '<p class="vazio">Sem utilizadores.</p>'}</section>`;
+    <section class="lista-utilizadores">${linhas || '<p class="vazio">Sem utilizadores.</p>'}</section>
+    <details class="cartao expansivel" id="secSons" ${estado.sonsAberto ? 'open' : ''}>
+      <summary><h2>🔊 Sons</h2></summary>
+      <p class="ajuda">Som ao carregar em "Registar dias" e nos botões do WhatsApp. Ligue ou desligue para cada pessoa.</p>
+      <div class="tabela-sons">
+        <span></span><strong>Registar dias</strong><strong>WhatsApp</strong>
+        ${equipa.filter((t) => !t.pendente).map((t) => `
+          <span class="ts-nome">${esc(t.nome)}</span>
+          <label class="check"><input type="checkbox" data-som="som_registar" data-pessoa="${t.id}" ${t.som_registar !== false ? 'checked' : ''} aria-label="Som Registar dias para ${esc(t.nome)}" /></label>
+          <label class="check"><input type="checkbox" data-som="som_whatsapp" data-pessoa="${t.id}" ${t.som_whatsapp !== false ? 'checked' : ''} aria-label="Som WhatsApp para ${esc(t.nome)}" /></label>`).join('')}
+      </div>
+      <div class="botoes-esq"><button type="button" class="btn pequeno" data-ouvir="registar">▶ Ouvir Registar</button><button type="button" class="btn pequeno" data-ouvir="whatsapp">▶ Ouvir WhatsApp</button></div>
+    </details>`;
 }
 function dialogoCriarConta() {
   $dlg.innerHTML = `
@@ -880,6 +901,15 @@ function ligarAdmin() {
   document.getElementById('admAnt').onclick = () => mudarMes(-1);
   document.getElementById('admSeg').onclick = () => mudarMes(1);
   document.getElementById('admCriar').onclick = dialogoCriarConta;
+  const secSons = document.getElementById('secSons');
+  secSons.ontoggle = () => { estado.sonsAberto = secSons.open; };
+  $app.querySelectorAll('[data-ouvir]').forEach((b) => { b.onclick = () => tocar(b.dataset.ouvir); });
+  $app.querySelectorAll('[data-som]').forEach((inp) => {
+    inp.onchange = () => acao(async () => {
+      try { await api.atualizarTrabalhador(inp.dataset.pessoa, { [inp.dataset.som]: inp.checked }); }
+      catch (e) { throw /som_/.test(e.message) ? new Error('Os sons ainda não estão ativos na base de dados (falta o SQL 014).') : e; }
+    });
+  });
   $app.querySelectorAll('[data-pedido]').forEach((el) => {
     const t = estado.equipa.find((x) => x.id === el.dataset.pedido);
     el.querySelector('[data-aceitar]').onclick = () => acao(() => api.atualizarTrabalhador(t.id, { ativo: true, pendente: false }));
