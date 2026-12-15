@@ -407,3 +407,9 @@ dialog.visor:not([open]) { display: none; }
 .visor-pe .btn { flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
 dialog.visor > .erro { background: var(--sup); margin: 0; padding: 0 10px 8px; }
 dialog.visor > .erro:empty { display: none; }
+
+/* Alerta com botão para limpar */
+.alerta-item { display: flex; align-items: stretch; background: var(--aviso-fundo); border-left: 4px solid var(--admin-forte); border-radius: var(--raio-p); overflow: hidden; }
+.alerta-item .alerta { border: 0; border-radius: 0; background: none; flex: 1; min-width: 0; }
+.limpar-alerta { flex: none; width: 44px; border: 0; background: none; color: var(--aviso-suave); font-size: 1rem; cursor: pointer; display: grid; place-items: center; }
+.limpar-alerta:hover, .limpar-alerta:active { color: var(--aviso-texto); background: color-mix(in srgb, var(--aviso-texto) 8%, transparent); }

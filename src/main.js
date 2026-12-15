@@ -123,6 +123,12 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
   };
 }
 
+// Alertas limpos pelo utilizador (neste dispositivo). Cada chave inclui os dados do alerta,
+// por isso se a situação mudar (ex.: stock diferente, novo pedido) o alerta volta a aparecer.
+const CHAVE_LIMPOS = 'obrafacil.alertasLimpos';
+const alertasLimpos = () => { try { return JSON.parse(localStorage.getItem(CHAVE_LIMPOS)) || []; } catch { return []; } };
+const gravarAlertasLimpos = (l) => localStorage.setItem(CHAVE_LIMPOS, JSON.stringify([...new Set(l)].slice(-300)));
+
 // ---------- Ecrã principal ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICONES = {
@@ -395,20 +401,27 @@ function htmlInicio() {
 
   // Alertas: só o essencial
   const alertas = [];
+  const limpos = new Set(alertasLimpos());
+  let escondidos = 0;
+  const alerta = (chave, attrs, html) => { if (limpos.has(chave)) { escondidos++; return; } alertas.push(`<div class="alerta-item">
+    <button class="alerta" ${attrs}>${html}</button>
+    <button class="limpar-alerta" data-limpar="${esc(chave)}" aria-label="Limpar alerta" title="Limpar alerta">✕</button></div>`); };
   for (const x of obras) {
     for (const f of x.atrasadas) {
-      alertas.push(`<button class="alerta" data-obra="${x.o.id}"><span class="al-ic">⏰</span><span><strong>Fase atrasada: ${esc(f.nome)}</strong><small>${esc(x.o.nome)} · fim previsto ${dataCurtaPt(f.fim_previsto)}</small></span></button>`);
+      alerta(`fase:${f.id}:${f.fim_previsto}`, `data-obra="${x.o.id}"`, `<span class="al-ic">⏰</span><span><strong>Fase atrasada: ${esc(f.nome)}</strong><small>${esc(x.o.nome)} · fim previsto ${dataCurtaPt(f.fim_previsto)}</small></span>`);
     }
     for (const { m: mat, st } of x.faltas) {
-      alertas.push(`<button class="alerta" data-obra="${x.o.id}"><span class="al-ic">📦</span><span><strong>Pedir material: ${esc(mat.nome)}</strong><small>${esc(x.o.nome)} · stock ${fmtQtd(st)} ${esc(mat.unidade)}${mat.stock_minimo != null ? ` (mínimo ${fmtQtd(mat.stock_minimo)})` : ''}</small></span></button>`);
+      alerta(`mat:${mat.id}:${st}:${mat.stock_minimo}`, `data-obra="${x.o.id}"`, `<span class="al-ic">📦</span><span><strong>Pedir material: ${esc(mat.nome)}</strong><small>${esc(x.o.nome)} · stock ${fmtQtd(st)} ${esc(mat.unidade)}${mat.stock_minimo != null ? ` (mínimo ${fmtQtd(mat.stock_minimo)})` : ''}</small></span>`);
     }
   }
   const nPedidos = estado.eu?.admin ? (estado.equipa ?? []).filter((t) => t.pendente).length : 0;
   if (nPedidos) {
-    alertas.unshift(`<button class="alerta" id="irPedidos"><span class="al-ic">🙋</span><span><strong>${nPedidos === 1 ? '1 pedido de acesso' : `${nPedidos} pedidos de acesso`} por aceitar</strong><small>Ver em Admin</small></span></button>`);
+    const antes = alertas.length;
+    alerta(`pedidos:${(estado.equipa ?? []).filter((t) => t.pendente).map((t) => t.id).sort().join(',')}`, 'id="irPedidos"', `<span class="al-ic">🙋</span><span><strong>${nPedidos === 1 ? '1 pedido de acesso' : `${nPedidos} pedidos de acesso`} por aceitar</strong><small>Ver em Admin</small></span>`);
+    if (alertas.length > antes) alertas.unshift(alertas.pop());
   }
   if (semPonto.length) {
-    alertas.push(`<button class="alerta" data-ir="${semPonto[0]}"><span class="al-ic">🕘</span><span><strong>${semPonto.length === 1 ? '1 dia sem ponto' : `${semPonto.length} dias sem ponto`} este mês</strong><small>${semPonto.slice(0, 3).map(curto).join(', ')}${semPonto.length > 3 ? '…' : ''}</small></span></button>`);
+    alerta(`semponto:${semPonto.join(',')}`, `data-ir="${semPonto[0]}"`, `<span class="al-ic">🕘</span><span><strong>${semPonto.length === 1 ? '1 dia sem ponto' : `${semPonto.length} dias sem ponto`} este mês</strong><small>${semPonto.slice(0, 3).map(curto).join(', ')}${semPonto.length > 3 ? '…' : ''}</small></span>`);
   }
 
   const cartoesObra = obras.map((x) => `
@@ -440,6 +453,7 @@ function htmlInicio() {
     <section class="cartao">
       <h2>Alertas</h2>
       ${alertas.length ? `<div class="alertas">${alertas.join('')}</div>` : '<p class="tudo-ok">✓ Está tudo em dia. Sem alertas.</p>'}
+      ${escondidos ? `<button class="ligacao" id="reporAlertas">Mostrar ${escondidos === 1 ? '1 alerta limpo' : `${escondidos} alertas limpos`}</button>` : ''}
     </section>
     ${veObras() ? `<section class="cartao">
       <h2>${gestor() ? 'Obras em curso' : 'As minhas obras'}</h2>
@@ -470,6 +484,13 @@ function ligarInicio() {
     };
   });
   document.getElementById('iniRegistar').onclick = () => registarDia(chaveDia(new Date()));
+  $app.querySelectorAll('[data-limpar]').forEach((b) => { b.onclick = (ev) => {
+    ev.stopPropagation();
+    gravarAlertasLimpos([...alertasLimpos(), b.dataset.limpar]);
+    desenhar();
+  }; });
+  const repor = document.getElementById('reporAlertas');
+  if (repor) repor.onclick = () => { gravarAlertasLimpos([]); desenhar(); };
   const irPedidos = document.getElementById('irPedidos');
   if (irPedidos) irPedidos.onclick = () => { estado.separador = 'admin'; desenhar(); };
 }
