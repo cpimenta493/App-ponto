@@ -16,6 +16,8 @@ const estado = {
 };
 // Admin: tudo. Responsável: parte de obras (obras e folhas da equipa). Trabalhador: só o seu.
 const gestor = () => !!estado.eu && estado.eu.ativo !== false && (estado.eu.admin || estado.eu.papel === 'responsavel');
+// Aba Obras: gestores sempre; trabalhadores só se o administrador der acesso
+const veObras = () => gestor() || !!estado.eu?.acesso_obras;
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
 
 // Conta à espera de aprovação ou desativada: não entra
@@ -34,6 +36,8 @@ async function iniciar() {
 }
 
 async function recarregar() {
+  // Perfil sempre atualizado (o administrador pode ter mudado o acesso)
+  estado.eu = (await api.eu(estado.user.id).catch(() => null)) ?? estado.eu;
   const { ini, fim } = semana(estado.refSemana);
   const m = mes(estado.refMes);
   const [obras, aberto, registos, registosMes] = await Promise.all([
@@ -48,7 +52,7 @@ async function recarregar() {
   // 60 dias para trás: também serve para saber em que obras a pessoa tem trabalhado
   const iniPainel = new Date(Math.min(semAtual, mesAtual, hojeIni - 60 * 864e5));
   const [registosPainel, resumo] = await Promise.all([
-    api.registos(estado.user.id, iniPainel, amanha), api.resumoObras().catch(() => null),
+    api.registos(estado.user.id, iniPainel, amanha), veObras() ? api.resumoObras().catch(() => null) : null,
   ]);
   Object.assign(estado, { registosPainel, resumo });
   if (gestor()) {
@@ -64,7 +68,7 @@ async function recarregar() {
     Object.assign(estado, { regsObras, equipa }); // nomes da equipa: só para mostrar quem registou material
   }
   // Material da obra aberta (dados partilhados)
-  if (estado.obraSel) {
+  if (estado.obraSel && veObras()) {
     const [materiais, movimentos, fases, fotos] = await Promise.all([
       api.materiais(estado.obraSel), api.movimentos(estado.obraSel), api.fases(estado.obraSel), api.fotos(estado.obraSel),
     ]);
@@ -119,7 +123,9 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
 
 // ---------- Ecrã principal ----------
 function desenhar() {
-  if ((estado.separador === 'admin' && !estado.eu?.admin)) estado.separador = 'inicio';
+  if (estado.separador === 'admin' && !estado.eu?.admin) estado.separador = 'inicio';
+  // Sem acesso a Obras: só Calendário e Definições
+  if (!veObras() && ['inicio', 'obras'].includes(estado.separador)) estado.separador = 'calendario';
   $app.innerHTML = `
     <header>
       <div><strong>${esc(estado.eu?.nome)}</strong><small>${estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}${estado.eu?.admin ? ' · Administrador' : ''}</small></div>
@@ -127,9 +133,9 @@ function desenhar() {
     </header>
     ${MODO_DEMO ? '<p class="demo faixa">Modo demonstração: dados só neste dispositivo.</p>' : ''}
     <nav>
-      <button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>
+      ${veObras() ? `<button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>` : ''}
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
-      <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
+      ${veObras() ? `<button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>` : ''}
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
       ${estado.eu?.admin ? (() => {
         const n = (estado.equipa ?? []).filter((t) => t.pendente).length;
@@ -366,7 +372,7 @@ function htmlInicio() {
     if (dow !== 0 && dow !== 6 && !diasMes.has(chaveDia(d))) semPonto.push(chaveDia(d));
   }
 
-  const obras = minhasObras().map((o) => ({ o, ...situacaoObra(o) }));
+  const obras = veObras() ? minhasObras().map((o) => ({ o, ...situacaoObra(o) })) : [];
   const curto = (k) => dataLonga(new Date(`${k}T12:00`)).replace(/ \d{4}$/, '');
 
   // Alertas: só o essencial
@@ -417,10 +423,10 @@ function htmlInicio() {
       <h2>Alertas</h2>
       ${alertas.length ? `<div class="alertas">${alertas.join('')}</div>` : '<p class="tudo-ok">✓ Está tudo em dia. Sem alertas.</p>'}
     </section>
-    <section class="cartao">
+    ${veObras() ? `<section class="cartao">
       <h2>${gestor() ? 'Obras em curso' : 'As minhas obras'}</h2>
       ${cartoesObra || '<p class="vazio">Ainda não há obras.</p>'}
-    </section>
+    </section>` : ''}
     <section class="cartao">
       <div class="sec-cab"><h2>O meu ponto</h2><button class="btn pequeno primario" id="iniRegistar">+ Registar dias</button></div>
       <div class="kpis ${equipa ? 'tres' : ''}">
@@ -710,6 +716,9 @@ function htmlAdmin() {
         </select>
         <label class="check"><input type="checkbox" data-campo="ativo" ${t.ativo ? 'checked' : ''} ${t.id === estado.user.id ? 'disabled' : ''} /> Ativo</label>
         <label class="check"><input type="checkbox" data-campo="admin" ${t.admin ? 'checked' : ''} ${t.id === estado.user.id ? 'disabled' : ''} /> Admin</label>
+        ${t.admin || t.papel === 'responsavel'
+          ? '<span class="check desligado" title="Responsáveis e administradores têm sempre acesso">✓ Obras</span>'
+          : `<label class="check"><input type="checkbox" data-campo="acesso_obras" ${t.acesso_obras ? 'checked' : ''} /> Acesso a Obras</label>`}
       </div>
       <div class="u-acoes">
         <button class="btn pequeno" data-renomear>Mudar nome</button>
@@ -736,7 +745,7 @@ function htmlAdmin() {
         <h2>Equipa · ${NOMES_MES[m.ini.getMonth()]} ${m.ini.getFullYear()}</h2>
         <button class="btn pequeno" id="admSeg" aria-label="Mês seguinte">›</button>
       </div>
-      <p class="ajuda">Horas registadas por cada pessoa neste mês. Uma conta desativada deixa de entrar.</p>
+      <p class="ajuda">Horas registadas por cada pessoa neste mês. Uma conta desativada deixa de entrar. Os trabalhadores só veem o Calendário (o seu ponto) e as Definições; ligue "Acesso a Obras" para verem também o Início e a aba Obras.</p>
     </section>
     <section class="lista-utilizadores">${linhas || '<p class="vazio">Sem utilizadores.</p>'}</section>`;
 }

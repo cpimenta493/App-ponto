@@ -246,3 +246,4 @@ dialog.visor > .erro:empty { display: none; }
 nav button.sep-admin { background: #fff1e0; color: #a14c00; border-left: 1px solid #f3d3ad; }
 nav button.sep-admin.ativo { color: #a14c00; border-bottom-color: #e07a00; background: #ffe3c2; }
 .sep-num { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #c62828; color: #fff; font-size: .72rem; font-weight: 700; line-height: 18px; }
+.check.desligado { color: #1e8e3e; font-size: .9rem; }
