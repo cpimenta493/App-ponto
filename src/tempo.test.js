@@ -54,3 +54,15 @@ test('vários dias', () => {
   assert.deepEqual(diasEntre('2026-12-05', ''), ['2026-12-05']);
   assert.throws(() => diasEntre('2026-12-08', '2026-12-04'));
 });
+
+test('semanasEntre divide em semanas de segunda a domingo', async () => {
+  const { semanasEntre } = await import('./tempo.js');
+  assert.deepEqual(semanasEntre('2026-11-30', '2026-12-13'), [
+    { de: '2026-11-30', ate: '2026-12-06' }, { de: '2026-12-07', ate: '2026-12-13' },
+  ]);
+  assert.deepEqual(semanasEntre('2026-12-02', '2026-12-09'), [
+    { de: '2026-12-02', ate: '2026-12-06' }, { de: '2026-12-07', ate: '2026-12-09' },
+  ]);
+  assert.deepEqual(semanasEntre('2026-12-06', '2026-12-06'), [{ de: '2026-12-06', ate: '2026-12-06' }]);
+  assert.equal(semanasEntre('2026-10-01', '2026-10-31').length, 5);
+});

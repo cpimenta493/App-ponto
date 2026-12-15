@@ -109,3 +109,19 @@ export function diasEntre(de, ate, saltarFds = true) {
   }
   return dias;
 }
+
+/** Divide o período [de, ate] (chaves 'AAAA-MM-DD') em semanas de segunda a domingo, cortadas nos extremos. */
+export function semanasEntre(de, ate) {
+  const k = (d) => d.toISOString().slice(0, 10);
+  const out = [];
+  let d = new Date(`${de}T12:00:00Z`);
+  const fim = new Date(`${ate}T12:00:00Z`);
+  while (d <= fim) {
+    const dom = new Date(d);
+    dom.setUTCDate(dom.getUTCDate() + ((7 - dom.getUTCDay()) % 7)); // domingo dessa semana
+    const ateSem = dom < fim ? dom : fim;
+    out.push({ de: k(d), ate: k(ateSem) });
+    d = new Date(ateSem); d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}

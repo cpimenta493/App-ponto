@@ -3,7 +3,7 @@ import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
 import { comprimir } from './imagem.js';
 import { api, MODO_DEMO } from './dados.js';
-import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre } from './tempo.js';
+import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre, semanasEntre } from './tempo.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -242,14 +242,15 @@ function registarDia(data = chaveDia(new Date())) {
   };
 }
 
-// ---------- Folha de ponto em PDF (uma por obra) ----------
+// ---------- Folha de ponto em PDF (uma por obra e por semana) ----------
+const naSemana = (regs, sem) => regs.filter((r) => { const k = chaveDia(r.entrada); return k >= sem.de && k <= sem.ate; });
 function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }, periodo = null, soObra = null) {
   const { ini, fim } = periodo ?? semana(new Date(`${estado.diaSel}T12:00`));
   const de = chaveDia(ini), ate = chaveDia(new Date(fim - 1));
   $dlg.innerHTML = `
     <form id="fp">
       <h2>${modo === 'partilhar' ? 'Partilhar no WhatsApp' : 'Exportar PDF'}</h2>
-      <p class="ajuda">${esc(alvo.nome)}: sai uma folha de ponto (PDF) separada para cada obra.</p>
+      <p class="ajuda">${esc(alvo.nome)}: sai uma folha de ponto (PDF) separada para cada obra e cada semana.</p>
       <div class="horario">
         <label>De<input type="date" name="de" required value="${de}" /></label>
         <label>Até<input type="date" name="ate" required value="${ate}" /></label>
@@ -290,10 +291,14 @@ function dialogoPdf(modo, alvo = { id: estado.user.id, nome: estado.eu.nome }, p
     try {
       if (!escolhidas.length) throw new Error('Não há obras com registos para exportar.');
       const { gerarPdf, nomeFicheiro } = await modPdf;
-      const ficheiros = escolhidas.map((o) => ({
-        nome: nomeFicheiro(nomeObra(o), alvo.nome, de, ate),
-        doc: gerarPdf({ obra: nomeObra(o), trabalhador: alvo.nome, de, ate, registos: grupos.get(o) }),
-      }));
+      // Um PDF por obra e por semana (só semanas com registos)
+      const ficheiros = escolhidas.flatMap((o) => semanasEntre(de, ate).map((sem) => {
+        const registos = naSemana(grupos.get(o), sem);
+        return registos.length ? {
+          nome: nomeFicheiro(nomeObra(o), alvo.nome, sem.de, sem.ate),
+          doc: gerarPdf({ obra: nomeObra(o), trabalhador: alvo.nome, de: sem.de, ate: sem.ate, registos }),
+        } : null;
+      })).filter(Boolean);
       const texto = `Folha de ponto ${alvo.nome}, ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}`;
       const aviso = modo === 'partilhar' ? await partilhar(ficheiros, texto) : await descarregar(ficheiros);
       if (aviso) { erroEl.classList.add('ok'); erroEl.textContent = aviso; } else $dlg.close();
@@ -690,7 +695,7 @@ function dialogoEquipa(modo, soObra = null, periodo = semana(new Date())) {
   $dlg.innerHTML = `
     <form id="fe">
       <h2>Folha da equipa · ${modo === 'partilhar' ? 'WhatsApp' : 'PDF'}</h2>
-      <p class="ajuda">Sai um PDF por obra, com o extrato de cada trabalhador que lá registou horas.</p>
+      <p class="ajuda">Sai um PDF por obra e por semana, com o extrato de cada trabalhador que lá registou horas.</p>
       <div class="horario">
         <label>De<input type="date" name="de" required value="${de}" /></label>
         <label>Até<input type="date" name="ate" required value="${ate}" /></label>
@@ -734,13 +739,15 @@ function dialogoEquipa(modo, soObra = null, periodo = semana(new Date())) {
     try {
       if (!escolhidas.length) throw new Error('Não há obras com registos para exportar.');
       const { gerarPdfEquipa, nomeFicheiro } = await modPdf;
-      const ficheiros = escolhidas.map((o) => {
+      // Um PDF por obra e por semana (só semanas com registos)
+      const ficheiros = escolhidas.flatMap((o) => semanasEntre(de, ate).map((sem) => {
         const porTrab = new Map();
-        for (const r of grupos.get(o)) { if (!porTrab.has(r.trabalhador_id)) porTrab.set(r.trabalhador_id, []); porTrab.get(r.trabalhador_id).push(r); }
+        for (const r of naSemana(grupos.get(o), sem)) { if (!porTrab.has(r.trabalhador_id)) porTrab.set(r.trabalhador_id, []); porTrab.get(r.trabalhador_id).push(r); }
+        if (!porTrab.size) return null;
         const trabalhadores = [...porTrab].map(([t, registos]) => ({ nome: nomes.get(t) ?? '(sem nome)', registos }))
           .sort((x, y) => x.nome.localeCompare(y.nome));
-        return { nome: nomeFicheiro(nomeObra(o), 'equipa', de, ate), doc: gerarPdfEquipa({ obra: nomeObra(o), de, ate, trabalhadores }) };
-      });
+        return { nome: nomeFicheiro(nomeObra(o), 'equipa', sem.de, sem.ate), doc: gerarPdfEquipa({ obra: nomeObra(o), de: sem.de, ate: sem.ate, trabalhadores }) };
+      })).filter(Boolean);
       const texto = `Folha de ponto da equipa, ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}`;
       const aviso = modo === 'partilhar' ? await partilhar(ficheiros, texto) : await descarregar(ficheiros);
       if (aviso) { erroEl.classList.add('ok'); erroEl.textContent = aviso; } else $dlg.close();
