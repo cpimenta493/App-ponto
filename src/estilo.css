@@ -191,3 +191,28 @@ input[type=range] { padding: 0; border: 0; }
 dialog.ver-foto { padding: 10px; width: min(96vw, 900px); }
 dialog.ver-foto img { width: 100%; max-height: 75vh; object-fit: contain; display: block; border-radius: 8px; }
 dialog.ver-foto p { margin: 8px 0; font-size: .85rem; color: #555; }
+
+/* Ficheiros da obra */
+.ficheiros { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.ficheiro { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #f6f8fa; border: 1px solid #e3e7eb; border-radius: 10px; padding: 10px; cursor: pointer; font: inherit; color: inherit; }
+.ficheiro:hover { background: #eef2f6; }
+.fich-ic { font-size: 1.5rem; line-height: 1; }
+.fich-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fich-txt strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fich-txt .ajuda { margin: 0; }
+.fich-abrir { color: #257de0; font-weight: 600; font-size: .9rem; }
+dialog.visor { padding: 0; width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; display: flex; flex-direction: column; background: #525659; }
+dialog.visor:not([open]) { display: none; }
+.visor-cab { display: flex; align-items: center; gap: 8px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); background: #fff; }
+.visor-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-corpo { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.visor-corpo .vazio { color: #fff; text-align: center; margin-top: 30vh; }
+.visor-corpo.pdf { align-items: flex-start; }
+.visor-corpo.pdf .pdf-pagina { margin: 0 auto; }
+.visor-corpo img { max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
+.pdf-pagina { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); flex: none; }
+.pdf-pagina canvas { display: block; }
+.visor-pe { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); background: #fff; }
+.visor-pe .btn { flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+dialog.visor > .erro { background: #fff; margin: 0; padding: 0 10px 8px; }
+dialog.visor > .erro:empty { display: none; }

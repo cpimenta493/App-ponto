@@ -57,7 +57,9 @@ async function recarregar() {
     const [materiais, movimentos, fases, fotos] = await Promise.all([
       api.materiais(estado.obraSel), api.movimentos(estado.obraSel), api.fases(estado.obraSel), api.fotos(estado.obraSel),
     ]);
-    estado.mat = { materiais, movimentos, fases, fotos };
+    // Ficheiros: se a tabela ainda não existir (SQL 007 por correr), o resto do painel continua a funcionar
+    const ficheiros = await api.ficheiros(estado.obraSel).catch(() => null);
+    estado.mat = { materiais, movimentos, fases, fotos, ficheiros };
   }
   desenhar();
 }
@@ -118,7 +120,7 @@ function desenhar() {
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
     </nav>
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
-  document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
+  document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
   ({ inicio: ligarInicio, calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
 }
@@ -809,7 +811,7 @@ function htmlListaObras() {
 }
 function ligarListaObras() {
   ligarMesObras();
-  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; estado.mat = null; acao(async () => {}); window.scrollTo(0, 0); }; });
+  $app.querySelectorAll('[data-abrir]').forEach((b) => { b.onclick = () => { estado.obraSel = b.dataset.abrir; estado.mat = null; estado.fichAberto = false; acao(async () => {}); window.scrollTo(0, 0); }; });
   $app.querySelectorAll('[data-equipa]').forEach((b) => { b.onclick = () => dialogoEquipa(b.dataset.equipa); });
   const fo = document.getElementById('fo');
   if (fo) fo.onsubmit = (ev) => {
@@ -987,6 +989,132 @@ function verFoto(foto, url) {
     const o = estado.obras.find((x) => x.id === foto.obra_id);
     dialogoFase(o, estado.mat.fases.find((x) => x.id === foto.fase_id));
   };
+}
+
+// ---------- Ficheiros da obra (partilhado: todos veem, enviam e apagam) ----------
+const ePdf = (f) => f.tipo === 'application/pdf' || /\.pdf$/i.test(f.nome);
+const eImagem = (f) => (f.tipo ?? '').startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.nome);
+function iconeFich(f) {
+  if (ePdf(f)) return '📕';
+  if (eImagem(f)) return '🖼️';
+  if (/\.(xlsx?|ods|csv)$/i.test(f.nome)) return '📊';
+  if (/\.(docx?|odt|txt)$/i.test(f.nome)) return '📝';
+  if (/\.(dwg|dxf)$/i.test(f.nome)) return '📐';
+  return '📄';
+}
+function tamanhoFich(b) {
+  if (!b) return '';
+  if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
+  return `${(b / 1024 / 1024).toLocaleString('pt-PT', { maximumFractionDigits: 1 })} MB`;
+}
+function htmlFicheiros(o) {
+  if (!estado.mat) return '';
+  const lista = estado.mat.ficheiros;
+  if (lista === null) {
+    return `<details class="cartao expansivel"><summary><h2>Ficheiros da obra</h2></summary>
+      <p class="vazio">Os ficheiros ainda não estão ativos. O administrador tem de correr o ficheiro 007_ficheiros.sql no Supabase.</p></details>`;
+  }
+  const linhas = lista.map((f) => `
+    <button class="ficheiro" data-fich="${f.id}">
+      <span class="fich-ic">${iconeFich(f)}</span>
+      <span class="fich-txt"><strong>${esc(f.nome)}</strong>
+        <span class="ajuda">${dataCurtaPt(chaveDia(f.criado_em))} · ${esc(nomeTrab(f.criado_por))}${f.tamanho ? ` · ${tamanhoFich(f.tamanho)}` : ''}</span></span>
+      <span class="fich-abrir">${ePdf(f) || eImagem(f) ? 'Abrir' : '›'}</span>
+    </button>`).join('');
+  return `
+    <details class="cartao expansivel" id="secFicheiros" ${estado.fichAberto ? 'open' : ''}>
+      <summary><h2>Ficheiros da obra</h2><span class="resumo-exp">${lista.length || ''}</span></summary>
+      ${lista.length ? `<div class="ficheiros">${linhas}</div>` : '<p class="vazio">Ainda não há ficheiros nesta obra. Adicione plantas, orçamentos, licenças… (PDF abre dentro da app).</p>'}
+      <p class="erro" id="erroFich"></p>
+      <label class="btn primario btn-foto">+ Adicionar ficheiros<input type="file" multiple id="novoFich" hidden /></label>
+      <p class="ajuda">Ficheiros partilhados: todos veem e podem adicionar ou apagar. Máximo 50 MB por ficheiro.</p>
+    </details>`;
+}
+function ligarFicheiros(o) {
+  const sec = document.getElementById('secFicheiros');
+  if (!sec) return;
+  sec.ontoggle = () => { estado.fichAberto = sec.open; };
+  $app.querySelectorAll('[data-fich]').forEach((b) => {
+    b.onclick = () => abrirFicheiro(estado.mat.ficheiros.find((f) => f.id === b.dataset.fich));
+  });
+  const erroEl = document.getElementById('erroFich');
+  document.getElementById('novoFich').onchange = async (ev) => {
+    const lista = [...ev.target.files];
+    if (!lista.length) return;
+    erroEl.classList.add('ok');
+    try {
+      for (const [i, fich] of lista.entries()) {
+        erroEl.textContent = `A enviar ${i + 1} de ${lista.length}: ${fich.name}…`;
+        await api.enviarFicheiro(o.id, fich);
+      }
+      estado.fichAberto = true;
+      acao(async () => {});
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
+}
+async function abrirFicheiro(f) {
+  const v = document.createElement('dialog');
+  v.className = 'visor';
+  const podeZoom = ePdf(f);
+  v.innerHTML = `
+    <div class="visor-cab">
+      <button class="btn pequeno" id="vFechar">‹ Fechar</button>
+      <strong class="visor-nome">${esc(f.nome)}</strong>
+      ${podeZoom ? '<button class="btn pequeno" id="vMenos" aria-label="Diminuir">−</button><button class="btn pequeno" id="vMais" aria-label="Aumentar">+</button>' : ''}
+    </div>
+    <div class="visor-corpo" id="vCorpo"><p class="vazio">A abrir…</p></div>
+    <div class="visor-pe">
+      <button class="btn whatsapp" id="vPartilhar">Partilhar</button>
+      <button class="btn" id="vGuardar">Guardar</button>
+      <button class="btn" id="vNome">Renomear</button>
+      <button class="btn perigo" id="vApagar">Apagar</button>
+    </div>
+    <p class="erro" id="vErro"></p>`;
+  document.body.appendChild(v);
+  v.showModal();
+  const corpo = v.querySelector('#vCorpo');
+  const erroEl = v.querySelector('#vErro');
+  let visor = null, blob = null;
+  const fechar = () => { visor?.fechar(); v.close(); v.remove(); };
+  v.addEventListener('cancel', (e) => { e.preventDefault(); fechar(); });
+  v.querySelector('#vFechar').onclick = fechar;
+  const obterBlob = async () => (blob ??= await api.conteudoFicheiro(f));
+  const comErro = (fn) => async () => {
+    erroEl.textContent = '';
+    try { const m = await fn(); if (m) { erroEl.classList.add('ok'); erroEl.textContent = m; } } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
+  v.querySelector('#vPartilhar').onclick = comErro(async () => partilhar([{ nome: f.nome, blob: await obterBlob() }], f.nome));
+  v.querySelector('#vGuardar').onclick = comErro(async () => descarregar([{ nome: f.nome, blob: await obterBlob() }], f.nome));
+  v.querySelector('#vNome').onclick = () => {
+    const ext = f.nome.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? '';
+    let nome = prompt('Novo nome do ficheiro:', f.nome);
+    if (!nome || !nome.trim() || nome.trim() === f.nome) return;
+    nome = nome.trim();
+    if (ext && !nome.toLowerCase().endsWith(ext.toLowerCase())) nome += ext;
+    fechar(); acao(() => api.renomearFicheiro(f.id, nome));
+  };
+  v.querySelector('#vApagar').onclick = () => {
+    if (confirm(`Apagar "${f.nome}"? Deixa de estar disponível para todos.`)) { fechar(); acao(() => api.apagarFicheiro(f)); }
+  };
+  try {
+    const b = await obterBlob();
+    if (!v.open) return;
+    if (ePdf(f)) {
+      const { mostrarPdf } = await import('./visor.js');
+      corpo.innerHTML = '';
+      corpo.classList.add('pdf');
+      visor = await mostrarPdf(b, corpo);
+      v.querySelector('#vMenos').onclick = () => visor.zoom(1 / 1.25);
+      v.querySelector('#vMais').onclick = () => visor.zoom(1.25);
+    } else if (eImagem(f)) {
+      const url = URL.createObjectURL(b);
+      corpo.innerHTML = `<img src="${url}" alt="" />`;
+    } else {
+      corpo.innerHTML = `<p class="vazio">${iconeFich(f)} Este tipo de ficheiro não abre dentro da app.<br />Use "Guardar" ou "Partilhar" para o abrir noutra aplicação.</p>`;
+    }
+  } catch (e) {
+    corpo.innerHTML = `<p class="erro">Não foi possível abrir o ficheiro: ${esc(e.message)}</p>`;
+  }
 }
 
 // ---------- Material da obra (partilhado: todos veem e editam) ----------
@@ -1176,6 +1304,7 @@ function htmlPainelObraTrabalhador(o) {
         <button class="btn whatsapp" data-meu="partilhar">WhatsApp</button>
       </div>
     </details>
+    ${htmlFicheiros(o)}
     ${htmlMaterial(o)}
     ${htmlFases(o)}`;
 }
@@ -1223,6 +1352,7 @@ function htmlPainelObra() {
       </div>
     </section>
     ${recentes ? `<details class="cartao expansivel"><summary><h2>Registos recentes</h2></summary>${recentes}</details>` : ''}
+    ${htmlFicheiros(o)}
     ${htmlMaterial(o)}
     ${htmlFases(o)}`;
 }
@@ -1230,6 +1360,7 @@ function ligarPainelObra() {
   const o = estado.obras.find((x) => x.id === estado.obraSel);
   ligarMesObras();
   document.getElementById('obVoltar').onclick = () => { estado.obraSel = null; desenhar(); };
+  ligarFicheiros(o);
   ligarMaterial(o);
   ligarFases(o);
   if (!gestor()) {

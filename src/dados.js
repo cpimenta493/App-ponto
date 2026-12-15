@@ -101,6 +101,29 @@ function supabaseApi() {
       await sb.storage.from('fotos').remove([foto.caminho]);
       const { error } = await sb.from('fotos_fase').delete().eq('id', foto.id); erro(error);
     },
+    // ---- Ficheiros da obra (partilhado) ----
+    async ficheiros(obraId) {
+      const { data, error } = await sb.from('ficheiros_obra').select('*').eq('obra_id', obraId).order('criado_em', { ascending: false });
+      erro(error); return data;
+    },
+    async enviarFicheiro(obraId, file) {
+      const ext = (file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? '').toLowerCase();
+      const caminho = `${obraId}/${crypto.randomUUID()}${ext}`;
+      const up = await sb.storage.from('ficheiros').upload(caminho, file, { contentType: file.type || 'application/octet-stream' });
+      if (up.error && /exceeded|too large|size/i.test(up.error.message)) throw new Error(`"${file.name}" é demasiado grande (máximo 50 MB).`);
+      erro(up.error);
+      const { error } = await sb.from('ficheiros_obra').insert({ obra_id: obraId, nome: file.name, caminho, tipo: file.type || null, tamanho: file.size });
+      erro(error);
+    },
+    async conteudoFicheiro(f) {
+      const { data, error } = await sb.storage.from('ficheiros').download(f.caminho);
+      erro(error); return data; // Blob
+    },
+    async renomearFicheiro(fid, nome) { const { error } = await sb.from('ficheiros_obra').update({ nome }).eq('id', fid); erro(error); },
+    async apagarFicheiro(f) {
+      await sb.storage.from('ficheiros').remove([f.caminho]);
+      const { error } = await sb.from('ficheiros_obra').delete().eq('id', f.id); erro(error);
+    },
     async renomearObra(id, nome) {
       const { error } = await sb.from('obras').update({ nome }).eq('id', id); erro(error);
     },
@@ -232,6 +255,16 @@ function demoApi() {
     },
     async urlsFotos(fotos) { return Object.fromEntries(fotos.map((f) => [f.id, f.caminho])); },
     async apagarFoto(foto) { gravar('fotos', ler('fotos', []).filter((f) => f.id !== foto.id)); },
+    async ficheiros(obraId) { return ler('ficheiros', []).filter((f) => f.obra_id === obraId); },
+    async enviarFicheiro(obraId, file) {
+      if (file.size > 3e6) throw new Error('No modo demonstração só cabem ficheiros até 3 MB.');
+      const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
+      const f = { id: id(), obra_id: obraId, nome: file.name, caminho: url, tipo: file.type || null, tamanho: file.size, criado_por: ler('sessao', {}).id, criado_em: new Date().toISOString() };
+      try { gravar('ficheiros', [f, ...ler('ficheiros', [])]); } catch { throw new Error('Sem espaço no modo demonstração para mais ficheiros.'); }
+    },
+    async conteudoFicheiro(f) { return (await fetch(f.caminho)).blob(); },
+    async renomearFicheiro(fid, nome) { gravar('ficheiros', ler('ficheiros', []).map((f) => (f.id === fid ? { ...f, nome } : f))); },
+    async apagarFicheiro(f) { gravar('ficheiros', ler('ficheiros', []).filter((x) => x.id !== f.id)); },
     async renomearObra(oid, nome) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, nome } : o))); },
     async arquivarObra(oid) { gravar('obras', ler('obras', []).map((o) => (o.id === oid ? { ...o, ativa: false } : o))); },
     async aberto(userId) { return ler('registos', []).find((r) => r.trabalhador_id === userId && !r.saida) ?? null; },
