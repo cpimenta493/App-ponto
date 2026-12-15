@@ -1,4 +1,4 @@
-// ObraFácil: função de servidor para o administrador criar contas e repor palavras-passe.
+// ObraFácil: função de servidor para o administrador criar contas, repor palavras-passe e apagar contas.
 // Só um administrador ativo da app a pode usar. Publicar com verify_jwt = false
 // (a própria função confirma quem chama através do token da sessão).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -25,6 +25,21 @@ Deno.serve(async (req) => {
     if (!eu?.admin || !eu?.ativo) return resposta({ erro: 'Só um administrador pode fazer isto.' }, 403);
 
     const corpo = await req.json();
+
+    if (corpo.acao === 'apagar') {
+      const id = String(corpo.id ?? '');
+      if (!id || id === quem.user.id) return resposta({ erro: 'Não pode apagar a sua própria conta.' }, 400);
+      // Apaga a conta: o perfil e os registos de ponto dela vão em cascata; o que criou nas obras
+      // fica sem autor (chaves "on delete set null", SQL 013).
+      const { error } = await sb.auth.admin.deleteUser(id);
+      if (error) {
+        const msg = /foreign key|violates|Database error/i.test(error.message)
+          ? 'Não foi possível apagar: falta correr o 013_apagar_utilizadores.sql no Supabase.' : error.message;
+        return resposta({ erro: msg }, 400);
+      }
+      return resposta({ ok: true });
+    }
+
     const pass = String(corpo.palavra_passe ?? '');
     if (pass.length < 6) return resposta({ erro: 'A palavra-passe tem de ter pelo menos 6 caracteres.' }, 400);
 

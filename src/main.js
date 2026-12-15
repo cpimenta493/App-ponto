@@ -815,6 +815,7 @@ function htmlAdmin() {
       <div class="u-acoes">
         <button class="btn pequeno" data-renomear>Mudar nome</button>
         ${t.id !== estado.user.id ? '<button class="btn pequeno" data-repor>Nova palavra-passe</button>' : ''}
+        ${t.id !== estado.user.id ? '<button class="btn pequeno perigo" data-apagar-u>Apagar</button>' : ''}
         <button class="btn pequeno" data-pdf>Exportar PDF</button>
         <button class="btn pequeno whatsapp" data-whats>WhatsApp</button>
       </div>
@@ -908,6 +909,23 @@ function ligarAdmin() {
         });
       }
     };
+    const apagarU = el.querySelector('[data-apagar-u]');
+    if (apagarU) {
+      apagarU.onclick = () => {
+        const h = duracao(estado.registosEquipa?.filter((r) => r.trabalhador_id === t.id).reduce((s, r) => s + minutos(r), 0) ?? 0);
+        if (!confirm(`Apagar a conta de ${t.nome} de vez?
+
+• A pessoa deixa de poder entrar.
+• Os registos de ponto dela são APAGADOS (${h} só neste mês), incluindo as folhas de meses anteriores.
+• O que criou nas obras (material, fases, diário, ficheiros) fica.
+
+Não dá para desfazer. Se só quer impedir a entrada e guardar o histórico, desmarque "Ativo" em vez de apagar.`)) return;
+        const nome = prompt(`Para confirmar, escreva o nome: ${t.nome}`);
+        if (nome === null) return;
+        if (nome.trim().toLowerCase() !== t.nome.trim().toLowerCase()) { alert('O nome não corresponde. Nada foi apagado.'); return; }
+        acao(() => api.apagarUtilizador(t.id));
+      };
+    }
     const repor = el.querySelector('[data-repor]');
     if (repor) {
       repor.onclick = async () => {

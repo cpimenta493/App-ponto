@@ -55,6 +55,7 @@ function supabaseApi() {
     // Funções do administrador (função de servidor "utilizadores")
     async criarUtilizador(dados) { return chamar(sb, { acao: 'criar', ...dados }); },
     async reporPalavraPasse(id, palavra_passe) { return chamar(sb, { acao: 'repor', id, palavra_passe }); },
+    async apagarUtilizador(id) { return chamar(sb, { acao: 'apagar', id }); },
     async mudarPalavraPasse(pass) { const { error } = await sb.auth.updateUser({ password: pass }); erro(error); },
     async sair() { await sb.auth.signOut(); },
     async eu(userId) {
@@ -274,6 +275,10 @@ function demoApi() {
       gravar('contas', [...contas, { id: id(), utilizador: u, email: null, nome: nome || u, papel: papel || 'trabalhador', ativo: true, pendente: false, admin: false }]);
     },
     async reporPalavraPasse() {},
+    async apagarUtilizador(uid) {
+      gravar('contas', ler('contas', []).filter((c) => c.id !== uid));
+      gravar('registos', ler('registos', []).filter((r) => r.trabalhador_id !== uid));
+    },
     async mudarPalavraPasse() {},
     async sair() { localStorage.removeItem('ponto.sessao'); },
     async eu(userId) { return ler('contas', []).find((c) => c.id === userId); },
