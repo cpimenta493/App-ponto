@@ -825,9 +825,6 @@ const ESTADOS = {
   em_curso: { rot: 'Em curso', ic: '●' },
   concluida: { rot: 'Concluída', ic: '✓' },
 };
-const FASES_HABITUAIS = ['Estaleiro', 'Demolições e movimento de terras', 'Fundações', 'Estrutura', 'Alvenarias',
-  'Cobertura', 'Redes de águas e esgotos', 'Instalações elétricas', 'Caixilharia', 'Rebocos e isolamentos',
-  'Pavimentos e revestimentos', 'Pinturas', 'Acabamentos', 'Limpeza e entrega'];
 const dataCurtaPt = (k) => (k ? k.split('-').reverse().join('/') : '');
 function atrasada(f) {
   return f.estado !== 'concluida' && f.fim_previsto && f.fim_previsto < chaveDia(new Date());
@@ -859,8 +856,7 @@ function htmlFases(o) {
           <div class="bo-trilho grande"><div class="bo-fill" style="width:${geral}%;background:#257de0"></div></div>
           <p class="ajuda">${nConc} de ${fases.length} fases concluídas${nAtraso ? ` · <span class="atraso">⚠ ${nAtraso} atrasada(s)</span>` : ''}</p>
         </div>${linhas}` : `
-        <p class="vazio">Ainda não há fases nesta obra.</p>
-        <button class="btn" id="faseHabituais">Usar as fases habituais (${FASES_HABITUAIS.length})</button>`}
+        <p class="vazio">Ainda não há fases nesta obra. Crie a primeira com "+ Fase".</p>`}
       <button class="btn primario" id="faseNova">+ Fase</button>
       <p class="ajuda">Fases partilhadas: todos veem e podem editar.</p>
     </details>`;
@@ -873,8 +869,6 @@ function ligarFases(o) {
     const nome = prompt('Nome da nova fase:');
     if (nome && nome.trim()) acao(() => api.novasFases([{ obra_id: o.id, nome: nome.trim(), ordem: proxOrdem() }]));
   };
-  const hab = document.getElementById('faseHabituais');
-  if (hab) hab.onclick = () => acao(() => api.novasFases(FASES_HABITUAIS.map((nome, i) => ({ obra_id: o.id, nome, ordem: i + 1 }))));
   $app.querySelectorAll('[data-fase]').forEach((b) => {
     b.onclick = () => dialogoFase(o, estado.mat.fases.find((f) => f.id === b.dataset.fase));
   });
