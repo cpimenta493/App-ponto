@@ -43,12 +43,13 @@ window.addEventListener('online', () => { sincronizar().then(() => estado.user &
 window.addEventListener('offline', () => { if (estado.user) desenhar(); });
 if (!NATIVO && 'serviceWorker' in navigator && !import.meta.env.DEV) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
-// Sons dos botões "Registar dias" e "WhatsApp" (cada um pode ser desligado pelo administrador; ligado por defeito)
+// Sons: "Guardar" em Registar dias e "Partilhar" no WhatsApp (cada um pode ser desligado pelo administrador; ligado por defeito)
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest?.('button, label.btn');
   if (!b || !estado.eu) return;
-  if ((b.id === 'iniRegistar' || b.id === 'btnDia') && estado.eu.som_registar !== false) tocar('registar');
-  else if (b.classList.contains('whatsapp') && estado.eu.som_whatsapp !== false) tocar('whatsapp');
+  // "Guardar" do ecrã Registar dias; "Partilhar" do ecrã Partilhar no WhatsApp (pessoal ou da equipa)
+  if (b.matches('form[data-registar-dias] button.primario') && estado.eu.som_registar !== false) tocar('registar');
+  else if (b.matches('#fp #ok.whatsapp, #fe #ok.whatsapp') && estado.eu.som_whatsapp !== false) tocar('whatsapp');
 }, true);
 
 function verificarVersao() {
@@ -277,7 +278,7 @@ function registarDia(data = chaveDia(new Date())) {
   const ultima = localStorage.getItem('ponto.horario');
   const h = ultima ? JSON.parse(ultima) : { entrada: '08:00', pausaIni: '12:00', pausaFim: '13:00', saida: '17:00' };
   $dlg.innerHTML = `
-    <form id="fd">
+    <form id="fd" data-registar-dias>
       <h2>Registar dias</h2>
       <label>Obra<select name="obra">${opcoesObras(localStorage.getItem('ponto.ultimaObra'))}</select></label>
       <div class="horario">
@@ -852,7 +853,7 @@ function htmlAdmin() {
     <section class="lista-utilizadores">${linhas || '<p class="vazio">Sem utilizadores.</p>'}</section>
     <details class="cartao expansivel" id="secSons" ${estado.sonsAberto ? 'open' : ''}>
       <summary><h2>🔊 Sons</h2></summary>
-      <p class="ajuda">Som ao carregar em "Registar dias" e nos botões do WhatsApp. Ligue ou desligue para cada pessoa.</p>
+      <p class="ajuda">Som ao carregar em "Guardar" (Registar dias) e em "Partilhar" (Partilhar no WhatsApp). Ligue ou desligue para cada pessoa.</p>
       <div class="tabela-sons">
         <span></span><strong>Registar dias</strong><strong>WhatsApp</strong>
         ${equipa.filter((t) => !t.pendente).map((t) => `
