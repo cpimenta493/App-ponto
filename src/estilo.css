@@ -437,3 +437,6 @@ dialog.visor > .erro:empty { display: none; }
 .aviso-versao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 16px 0;
   padding: 10px 12px; background: var(--info-fundo); color: var(--info-texto); border-radius: var(--raio-p); font-size: .9rem; }
 .versao-app { text-align: center; }
+/* Sem rede / por enviar */
+.aviso-rede { margin: 10px 16px 0; padding: 10px 12px; background: var(--aviso-fundo); color: var(--aviso-texto); border-left: 4px solid var(--admin-forte); border-radius: var(--raio-p); font-size: .88rem; }
+.aviso-rede .ligacao { padding: 0; color: inherit; font-weight: 700; }

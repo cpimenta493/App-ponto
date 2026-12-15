@@ -16,6 +16,7 @@ App de registo de ponto da equipa: web app (telemóvel e computador) e APK Andro
 - Acesso a Obras: por defeito um trabalhador só vê Calendário e Definições; o administrador liga "Acesso a Obras" (Início + Obras). Responsáveis e admins têm sempre. Também imposto na base de dados (função pode_obras). Requer `supabase/010_acesso_obras.sql`.
 - Diário de obra: tópicos por dia com prioridade (alta/média/baixa), marcar resolvido, filtros. Material e Diário em secções expansíveis fechadas. Requer `supabase/011_diario.sql`.
 - Fotos nos tópicos do diário (bucket "fotos", tabela fotos_diario, `supabase/012_fotos_diario.sql`). Aviso de nova versão na app Android (src/versao.js compara VITE_BUILD com o último release do GitHub).
+- Modo offline (src/offline.js): sem rede mostra os últimos dados guardados; registos de ponto e tópicos do diário ficam numa fila no telemóvel e são enviados quando volta a rede. Na web, public/sw.js guarda a app para abrir sem rede.
 - Definições: lembretes no telemóvel (ligar/desligar, horas e dias), só na app Android.
 - Exportar a folha de ponto em PDF (uma por obra, formato do extrato) e partilhar no WhatsApp.
 - Papéis: administrador (tudo), responsável (obras e folha da equipa), trabalhador (só o seu). Requer `supabase/003_responsavel.sql`.

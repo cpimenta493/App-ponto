@@ -4,8 +4,11 @@ import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
 import { BUILD, novaVersao } from './versao.js';
 import { comprimir } from './imagem.js';
-import { api, MODO_DEMO } from './dados.js';
+import { api as apiRede, MODO_DEMO } from './dados.js';
+import { comOffline } from './offline.js';
 import { dataLonga, hora, duracao, minutos, porDia, semana, paraInput, montarDia, sobrepoe, mes, chaveDia, diasEntre, semanasEntre } from './tempo.js';
+// Sem rede: lê dos dados guardados e guarda o ponto e o diário para enviar depois
+const api = comOffline(apiRede, () => { if (estado?.user) desenhar(); });
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -28,6 +31,17 @@ function semAcesso(eu) {
   if (eu && eu.ativo === false) return 'A sua conta está desativada. Fale com o administrador.';
   return '';
 }
+// Envia o que ficou guardado sem rede
+async function sincronizar() {
+  if (!estado.user || !navigator.onLine || !api.porEnviar()) return;
+  const { enviados, erros } = await api.sincronizar();
+  if (erros.length) estado.msg = erros.join(' ');
+  if (enviados || erros.length) await recarregar(); else desenhar();
+}
+window.addEventListener('online', () => { sincronizar().then(() => estado.user && recarregar()).catch(() => {}); });
+window.addEventListener('offline', () => { if (estado.user) desenhar(); });
+if (!NATIVO && 'serviceWorker' in navigator && !import.meta.env.DEV) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
 function verificarVersao() {
   novaVersao().then((v) => { if (v) { estado.versaoNova = v; if (estado.user) desenhar(); } }).catch(() => {});
 }
@@ -39,6 +53,7 @@ async function iniciar() {
   const bloqueio = semAcesso(estado.eu);
   if (bloqueio) { await api.sair(); estado.user = null; return ecraEntrar('entrar', bloqueio); }
   await recarregar();
+  sincronizar().catch(() => {});
 }
 
 async function recarregar() {
@@ -175,6 +190,12 @@ function desenhar() {
       ${botaoSep('definicoes', 'Definições')}
       ${estado.eu?.admin ? botaoSep('admin', 'Admin', (estado.equipa ?? []).filter((t) => t.pendente).length) : ''}
     </div></nav>
+    ${(() => {
+      const n = api.porEnviar();
+      if (!navigator.onLine) return `<div class="aviso-rede" role="status">📴 Sem rede. Está a ver os últimos dados guardados. O ponto e o diário ficam guardados no telemóvel${n ? ` (${n} por enviar)` : ''} e são enviados quando houver rede.</div>`;
+      if (n) return `<div class="aviso-rede" role="status">⏳ ${n} ${n === 1 ? 'alteração' : 'alterações'} por enviar. <button class="ligacao" id="sincAgora">Enviar agora</button></div>`;
+      return '';
+    })()}
     ${estado.versaoNova && !estado.versaoAdiada ? `
       <div class="aviso-versao" role="status">
         <span>🆕 Há uma nova versão da app (build ${estado.versaoNova.build}).</span>
@@ -183,6 +204,8 @@ function desenhar() {
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, secAbertas: {}, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
+  const sinc = document.getElementById('sincAgora');
+  if (sinc) sinc.onclick = () => sincronizar();
   const vAt = document.getElementById('versaoAtualizar');
   if (vAt) {
     // Abre o APK novo no browser do telemóvel: descarrega e instala por cima (os dados mantêm-se)
@@ -553,7 +576,7 @@ function htmlCalendario() {
   const detalhe = sel ? sel.registos.map((r) => `
       <div class="linha-reg">
         <button class="linha" data-reg="${r.id}">
-          <span class="horas">${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span>
+          <span class="horas">${r.porEnviar ? '<span title="Por enviar (sem rede)">⏳</span> ' : ''}${hora(r.entrada)} – ${r.saida ? hora(r.saida) : '…'}</span>
           <span class="nome-obra"><span class="ponto-obra" style="background:${corObra(r.obra_id)}"></span> ${esc(nomeObra(r.obra_id))}</span>
           <span class="dur">${duracao(minutos(r))}</span>
         </button>
@@ -1361,7 +1384,7 @@ function htmlDiario(o) {
         <button class="topico ${t.resolvido ? 'resolvido' : ''}" data-topico="${t.id}">
           <span class="tag prio ${PRIORIDADES[t.prioridade].cls}">${PRIORIDADES[t.prioridade].rot}</span>
           <span class="topico-txt">${esc(t.texto)}</span>
-          <small>${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}${(() => { const n = (estado.mat.fotosDiario ?? []).filter((f) => f.topico_id === t.id).length; return n ? ` · 📷 ${n}` : ''; })()}</small>
+          <small>${t.porEnviar ? '⏳ Por enviar · ' : ''}${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}${(() => { const n = (estado.mat.fotosDiario ?? []).filter((f) => f.topico_id === t.id).length; return n ? ` · 📷 ${n}` : ''; })()}</small>
         </button>`).join('')}
     </div>`).join('');
   const nAlta = lista.filter((t) => t.prioridade === 'alta' && !t.resolvido).length;
