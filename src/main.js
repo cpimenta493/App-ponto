@@ -130,8 +130,11 @@ function desenhar() {
       <button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>
       <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
       <button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>
-      ${estado.eu?.admin ? `<button data-sep="admin" class="${estado.separador === 'admin' ? 'ativo' : ''}">Admin</button>` : ''}
       <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
+      ${estado.eu?.admin ? (() => {
+        const n = (estado.equipa ?? []).filter((t) => t.pendente).length;
+        return `<button data-sep="admin" class="sep-admin ${estado.separador === 'admin' ? 'ativo' : ''}">⚙ Admin${n ? ` <span class="sep-num">${n}</span>` : ''}</button>`;
+      })() : ''}
     </nav>
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
