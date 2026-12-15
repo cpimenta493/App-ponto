@@ -7,7 +7,7 @@ export const lerTema = () => localStorage.getItem(CHAVE) || 'claro';
 export function aplicarTema(pref = lerTema()) {
   const escuro = pref === 'escuro' || (pref === 'auto' && !!media?.matches);
   document.documentElement.classList.toggle('escuro', escuro);
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', escuro ? '#12161b' : '#1f4e79');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', escuro ? '#161d26' : '#1b4470');
 }
 
 export function gravarTema(pref) {

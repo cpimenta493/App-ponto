@@ -95,6 +95,7 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
     <main class="entrar">
       <img src="./icon.svg" alt="" width="64" height="64" />
       <h1>ObraFácil</h1>
+      <p class="lema">Ponto, obras e material num só sítio</p>
       ${MODO_DEMO ? '<p class="demo">Modo demonstração: os dados ficam só neste dispositivo e não é pedida palavra-passe.</p>' : ''}
       <form id="f">
         ${criar ? `<label>Nome<input name="nome" required autocomplete="name" /></label>
@@ -123,26 +124,42 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
 }
 
 // ---------- Ecrã principal ----------
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONES = {
+  inicio: svg('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>'),
+  calendario: svg('<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 17h2M11 17h2"/>'),
+  obras: svg('<path d="M2 20h20"/><path d="M4 20V10l6-4v14"/><path d="M10 20V4h10v16"/><path d="M13.5 8h3M13.5 12h3M13.5 16h3"/>'),
+  definicoes: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  admin: svg('<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>'),
+  sair: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
+};
+const iniciais = (nome = '') => nome.trim().split(/\s+/).filter(Boolean).map((p) => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase() || '?';
+function botaoSep(sep, rotulo, num = 0) {
+  const ativo = estado.separador === sep;
+  return `<button data-sep="${sep}" class="${sep === 'admin' ? 'sep-admin ' : ''}${ativo ? 'ativo' : ''}" ${ativo ? 'aria-current="page"' : ''}>
+    <span class="ic">${ICONES[sep]}${num ? `<span class="sep-num">${num}</span>` : ''}</span>${rotulo}</button>`;
+}
+
 function desenhar() {
   if (estado.separador === 'admin' && !estado.eu?.admin) estado.separador = 'inicio';
   // Sem acesso a Obras: só Calendário e Definições
   if (!veObras() && ['inicio', 'obras'].includes(estado.separador)) estado.separador = 'calendario';
   $app.innerHTML = `
     <header>
-      <div><strong>${esc(estado.eu?.nome)}</strong><small>${estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}${estado.eu?.admin ? ' · Administrador' : ''}</small></div>
-      <button class="ligacao claro" id="sair">Sair</button>
+      <img class="logo" src="./icon.svg" alt="" width="34" height="34" />
+      <div class="quem"><strong>${{ inicio: 'Início', calendario: 'Calendário', obras: 'Obras', definicoes: 'Definições', admin: 'Administração' }[estado.separador]}</strong>
+        <small>${esc(estado.eu?.nome)} · ${estado.eu?.admin ? 'Administrador' : estado.eu?.papel === 'responsavel' ? 'Responsável' : 'Trabalhador'}</small></div>
+      <span class="avatar" aria-hidden="true">${esc(iniciais(estado.eu?.nome))}</span>
+      <button class="btn-sair" id="sair" aria-label="Sair" title="Sair">${ICONES.sair}</button>
     </header>
     ${MODO_DEMO ? '<p class="demo faixa">Modo demonstração: dados só neste dispositivo.</p>' : ''}
-    <nav>
-      ${veObras() ? `<button data-sep="inicio" class="${estado.separador === 'inicio' ? 'ativo' : ''}">Início</button>` : ''}
-      <button data-sep="calendario" class="${estado.separador === 'calendario' ? 'ativo' : ''}">Calendário</button>
-      ${veObras() ? `<button data-sep="obras" class="${estado.separador === 'obras' ? 'ativo' : ''}">Obras</button>` : ''}
-      <button data-sep="definicoes" class="${estado.separador === 'definicoes' ? 'ativo' : ''}">Definições</button>
-      ${estado.eu?.admin ? (() => {
-        const n = (estado.equipa ?? []).filter((t) => t.pendente).length;
-        return `<button data-sep="admin" class="sep-admin ${estado.separador === 'admin' ? 'ativo' : ''}">⚙ Admin${n ? ` <span class="sep-num">${n}</span>` : ''}</button>`;
-      })() : ''}
-    </nav>
+    <nav aria-label="Separadores"><div class="nav-in">
+      ${veObras() ? botaoSep('inicio', 'Início') : ''}
+      ${botaoSep('calendario', 'Calendário')}
+      ${veObras() ? botaoSep('obras', 'Obras') : ''}
+      ${botaoSep('definicoes', 'Definições')}
+      ${estado.eu?.admin ? botaoSep('admin', 'Admin', (estado.equipa ?? []).filter((t) => t.pendente).length) : ''}
+    </div></nav>
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
   $app.querySelectorAll('[data-sep]').forEach((b) => { b.onclick = () => { estado.separador = b.dataset.sep; desenhar(); }; });
@@ -1002,7 +1019,7 @@ function htmlFases(o) {
     return `
       <button class="fase" data-fase="${f.id}">
         <span class="fase-cab"><strong>${esc(f.nome)}</strong><span class="estado-fase ${f.estado}">${e.ic} ${e.rot}</span></span>
-        <span class="bo-trilho"><span class="bo-fill" style="display:block;min-width:0;width:${f.percentagem}%;background:#257de0"></span></span>
+        <span class="bo-trilho"><span class="bo-fill" style="display:block;min-width:0;width:${f.percentagem}%;background:var(--serie)"></span></span>
         <span class="fase-info"><span>${f.percentagem}%</span>
           ${f.fim_previsto ? `<span>Fim previsto ${dataCurtaPt(f.fim_previsto)}</span>` : ''}
           ${atrasada(f) ? '<span class="atraso">⚠ Atrasada</span>' : ''}
@@ -1014,7 +1031,7 @@ function htmlFases(o) {
       <summary><h2>Fases de obra</h2><span class="resumo-exp">${fases.length ? `${geral}%` : ''}</span></summary>
       ${fases.length ? `
         <div class="geral">
-          <div class="bo-trilho grande"><div class="bo-fill" style="width:${geral}%;background:#257de0"></div></div>
+          <div class="bo-trilho grande"><div class="bo-fill" style="width:${geral}%;background:var(--serie)"></div></div>
           <p class="ajuda">${nConc} de ${fases.length} fases concluídas${nAtraso ? ` · <span class="atraso">⚠ ${nAtraso} atrasada(s)</span>` : ''}</p>
         </div>${linhas}` : `
         <p class="vazio">Ainda não há fases nesta obra. Crie a primeira com "+ Fase".</p>`}
