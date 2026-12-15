@@ -237,3 +237,8 @@ dialog.visor > .erro:empty { display: none; }
 .cliente { margin: 4px 0 0; font-size: .92rem; color: #333; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .cliente a { color: #1f4e79; font-weight: 600; text-decoration: none; }
 .os-cli { font-size: .82rem; color: #555; }
+.pedido { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px; background: var(--fundo); border-radius: 10px; }
+.cartao.destaque { border: 2px solid #f2a600; }
+.mudar-pass { display: grid; gap: 8px; }
+.mudar-pass[open] { display: grid; }
+.mudar-pass summary { cursor: pointer; font-weight: 600; color: var(--azul); }

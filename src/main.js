@@ -18,11 +18,18 @@ const estado = {
 const gestor = () => !!estado.eu && estado.eu.ativo !== false && (estado.eu.admin || estado.eu.papel === 'responsavel');
 const nomeObra = (id) => estado.obras.find((o) => o.id === id)?.nome ?? '(obra arquivada)';
 
+// Conta à espera de aprovação ou desativada: não entra
+function semAcesso(eu) {
+  if (eu?.pendente) return 'Pedido enviado. A sua conta aguarda que o administrador a aceite.';
+  if (eu && eu.ativo === false) return 'A sua conta está desativada. Fale com o administrador.';
+  return '';
+}
 async function iniciar() {
   estado.user = await api.sessao();
   if (!estado.user) return ecraEntrar();
   estado.eu = await api.eu(estado.user.id);
-  if (estado.eu && estado.eu.ativo === false) { await api.sair(); estado.user = null; return ecraEntrar('entrar', 'A sua conta está desativada. Fale com o administrador.'); }
+  const bloqueio = semAcesso(estado.eu);
+  if (bloqueio) { await api.sair(); estado.user = null; return ecraEntrar('entrar', bloqueio); }
   await recarregar();
 }
 
@@ -85,11 +92,13 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
       <h1>ObraFácil</h1>
       ${MODO_DEMO ? '<p class="demo">Modo demonstração: os dados ficam só neste dispositivo e não é pedida palavra-passe.</p>' : ''}
       <form id="f">
-        ${criar ? '<label>Nome<input name="nome" required autocomplete="name" /></label>' : ''}
-        <label>Email<input name="email" type="email" required autocomplete="email" /></label>
+        ${criar ? `<label>Nome<input name="nome" required autocomplete="name" /></label>
+        <label>Email<input name="email" type="email" required autocomplete="email" /></label>` : `
+        <label>Utilizador ou email<input name="email" required autocomplete="username" autocapitalize="none" spellcheck="false" /></label>`}
         <label>Palavra-passe<input name="pass" type="password" ${MODO_DEMO ? '' : 'required minlength="6"'} autocomplete="${criar ? 'new-password' : 'current-password'}" /></label>
         <button class="btn primario">${criar ? 'Criar conta' : 'Entrar'}</button>
-        <p class="erro">${esc(aviso)}</p>
+        ${criar ? '<p class="ajuda">O administrador tem de aceitar a conta antes de a poder usar.</p>' : ''}
+        <p class="erro ${aviso.startsWith('Pedido enviado') ? 'ok' : ''}">${esc(aviso)}</p>
       </form>
       <button class="ligacao" id="trocar">${criar ? 'Já tenho conta' : 'Criar conta nova'}</button>
     </main>`;
@@ -101,9 +110,10 @@ function ecraEntrar(modo = 'entrar', aviso = '') {
       estado.user = criar ? await api.criarConta(f.nome.trim(), f.email.trim(), f.pass)
         : await api.entrar(f.email.trim(), f.pass);
       estado.eu = await api.eu(estado.user.id);
-      if (estado.eu && estado.eu.ativo === false) { await api.sair(); estado.user = null; throw new Error('A sua conta está desativada. Fale com o administrador.'); }
+      const bloqueio = semAcesso(estado.eu);
+      if (bloqueio) { await api.sair(); estado.user = null; return ecraEntrar('entrar', bloqueio); }
       await recarregar();
-    } catch (e) { ecraEntrar(modo, e.message); }
+    } catch (e) { ecraEntrar(e.message.startsWith('Pedido enviado') ? 'entrar' : modo, e.message); }
   };
 }
 
@@ -366,6 +376,10 @@ function htmlInicio() {
       alertas.push(`<button class="alerta" data-obra="${x.o.id}"><span class="al-ic">📦</span><span><strong>Pedir material: ${esc(mat.nome)}</strong><small>${esc(x.o.nome)} · stock ${fmtQtd(st)} ${esc(mat.unidade)}${mat.stock_minimo != null ? ` (mínimo ${fmtQtd(mat.stock_minimo)})` : ''}</small></span></button>`);
     }
   }
+  const nPedidos = estado.eu?.admin ? (estado.equipa ?? []).filter((t) => t.pendente).length : 0;
+  if (nPedidos) {
+    alertas.unshift(`<button class="alerta" id="irPedidos"><span class="al-ic">🙋</span><span><strong>${nPedidos === 1 ? '1 pedido de acesso' : `${nPedidos} pedidos de acesso`} por aceitar</strong><small>Ver em Admin</small></span></button>`);
+  }
   if (semPonto.length) {
     alertas.push(`<button class="alerta" data-ir="${semPonto[0]}"><span class="al-ic">🕘</span><span><strong>${semPonto.length === 1 ? '1 dia sem ponto' : `${semPonto.length} dias sem ponto`} este mês</strong><small>${semPonto.slice(0, 3).map(curto).join(', ')}${semPonto.length > 3 ? '…' : ''}</small></span></button>`);
   }
@@ -429,6 +443,8 @@ function ligarInicio() {
     };
   });
   document.getElementById('iniRegistar').onclick = () => registarDia(chaveDia(new Date()));
+  const irPedidos = document.getElementById('irPedidos');
+  if (irPedidos) irPedidos.onclick = () => { estado.separador = 'admin'; desenhar(); };
 }
 
 // ---------- Calendário ----------
@@ -580,7 +596,22 @@ function ligarCalendario() {
 const NOMES_DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 function htmlDefinicoes() {
   const d = lerDefinicoes();
+  const eu = estado.eu ?? {};
   return `
+    <section class="cartao">
+      <h2>A minha conta</h2>
+      <p class="ajuda">Entra com: <strong>${esc(eu.utilizador ?? eu.email ?? '')}</strong></p>
+      <label>O meu email${eu.utilizador ? ' (fica guardado para contacto)' : ' de contacto'}
+        <input type="email" id="contaEmail" value="${esc(eu.email_contacto ?? '')}" placeholder="${esc(eu.email ?? 'ex.: nome@email.pt')}" autocomplete="email" /></label>
+      <button class="btn" id="contaEmailGravar">Guardar email</button>
+      <p class="erro" id="contaEmailMsg"></p>
+      <details class="mudar-pass"><summary>Mudar palavra-passe</summary>
+        <label>Nova palavra-passe<input type="password" id="pass1" minlength="6" autocomplete="new-password" /></label>
+        <label>Repetir nova palavra-passe<input type="password" id="pass2" minlength="6" autocomplete="new-password" /></label>
+        <button class="btn primario" id="passGravar">Mudar palavra-passe</button>
+        <p class="erro" id="passMsg"></p>
+      </details>
+    </section>
     <section class="cartao">
       <h2>Lembretes</h2>
       <p class="ajuda">Recebe uma notificação no telemóvel para não se esquecer de registar o dia.
@@ -604,6 +635,27 @@ function htmlDefinicoes() {
     </section>`;
 }
 function ligarDefinicoes() {
+  const msgEm = document.getElementById('contaEmailMsg');
+  document.getElementById('contaEmailGravar').onclick = async () => {
+    const v = document.getElementById('contaEmail').value.trim();
+    try {
+      if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('Email inválido.');
+      await api.atualizarTrabalhador(estado.user.id, { email_contacto: v || null });
+      estado.eu.email_contacto = v || null;
+      msgEm.classList.add('ok'); msgEm.textContent = 'Email guardado.';
+    } catch (e) { msgEm.classList.remove('ok'); msgEm.textContent = /email_contacto/.test(e.message) ? 'Esta opção ainda não está ativa (falta o 009_utilizadores.sql no Supabase).' : e.message; }
+  };
+  const msgP = document.getElementById('passMsg');
+  document.getElementById('passGravar').onclick = async () => {
+    const p1 = document.getElementById('pass1').value, p2 = document.getElementById('pass2').value;
+    try {
+      if (p1.length < 6) throw new Error('A palavra-passe tem de ter pelo menos 6 caracteres.');
+      if (p1 !== p2) throw new Error('As duas palavras-passe não são iguais.');
+      await api.mudarPalavraPasse(p1);
+      document.getElementById('pass1').value = ''; document.getElementById('pass2').value = '';
+      msgP.classList.add('ok'); msgP.textContent = 'Palavra-passe alterada.';
+    } catch (e) { msgP.classList.remove('ok'); msgP.textContent = e.message; }
+  };
   const horas = document.getElementById('lemHoras');
   const ligarRemover = () => horas.querySelectorAll('[data-tirar]').forEach((b) => { b.onclick = () => b.parentElement.remove(); });
   ligarRemover();
@@ -631,10 +683,21 @@ function htmlAdmin() {
   const m = mes(estado.refMes);
   const horas = new Map();
   for (const r of estado.registosEquipa ?? []) horas.set(r.trabalhador_id, (horas.get(r.trabalhador_id) ?? 0) + minutos(r));
-  const linhas = (estado.equipa ?? []).map((t) => `
+  const equipa = estado.equipa ?? [];
+  const pendentes = equipa.filter((t) => t.pendente);
+  const pedidos = pendentes.map((t) => `
+    <div class="pedido" data-pedido="${t.id}">
+      <div><strong>${esc(t.nome)}</strong><br><small>${esc(t.email ?? '')}</small></div>
+      <div class="botoes-esq">
+        <button class="btn pequeno perigo" data-recusar>Recusar</button>
+        <button class="btn pequeno primario" data-aceitar>Aceitar</button>
+      </div>
+    </div>`).join('');
+  const linhas = equipa.filter((t) => !t.pendente).map((t) => `
     <div class="utilizador ${t.ativo ? '' : 'inativo'}" data-trab="${t.id}">
       <div class="u-cab">
-        <div><strong>${esc(t.nome)}</strong>${t.id === estado.user.id ? ' <small>(eu)</small>' : ''}<br><small>${esc(t.email ?? '')}</small></div>
+        <div><strong>${esc(t.nome)}</strong>${t.id === estado.user.id ? ' <small>(eu)</small>' : ''}<br>
+          <small>${t.utilizador ? `👤 ${esc(t.utilizador)}` : esc(t.email ?? '')}${t.email_contacto ? ` · ✉️ ${esc(t.email_contacto)}` : ''}</small></div>
         <span class="u-horas">${duracao(horas.get(t.id) ?? 0)}</span>
       </div>
       <div class="u-campos">
@@ -647,26 +710,80 @@ function htmlAdmin() {
       </div>
       <div class="u-acoes">
         <button class="btn pequeno" data-renomear>Mudar nome</button>
+        ${t.id !== estado.user.id ? '<button class="btn pequeno" data-repor>Nova palavra-passe</button>' : ''}
         <button class="btn pequeno" data-pdf>Exportar PDF</button>
         <button class="btn pequeno whatsapp" data-whats>WhatsApp</button>
       </div>
     </div>`).join('');
   return `
     ${estado.msg ? `<p class="erro caixa">${esc(estado.msg)}</p>` : ''}
+    ${pendentes.length ? `
+    <section class="cartao destaque">
+      <h2>Pedidos de acesso (${pendentes.length})</h2>
+      <p class="ajuda">Pessoas que criaram conta com email. Só entram na app depois de aceites.</p>
+      ${pedidos}
+    </section>` : ''}
+    <section class="cartao">
+      <div class="sec-cab"><h2>Contas</h2><button class="btn pequeno primario" id="admCriar">+ Criar conta</button></div>
+      <p class="ajuda">Crie contas com nome de utilizador e palavra-passe (não é preciso email). Quem se inscrever sozinho com email aparece em "Pedidos de acesso".</p>
+    </section>
     <section class="cartao">
       <div class="semana-cab">
         <button class="btn pequeno" id="admAnt" aria-label="Mês anterior">‹</button>
         <h2>Equipa · ${NOMES_MES[m.ini.getMonth()]} ${m.ini.getFullYear()}</h2>
         <button class="btn pequeno" id="admSeg" aria-label="Mês seguinte">›</button>
       </div>
-      <p class="ajuda">Horas registadas por cada pessoa neste mês. Os novos trabalhadores criam a conta na app e aparecem aqui. Uma conta desativada deixa de entrar.</p>
+      <p class="ajuda">Horas registadas por cada pessoa neste mês. Uma conta desativada deixa de entrar.</p>
     </section>
     <section class="lista-utilizadores">${linhas || '<p class="vazio">Sem utilizadores.</p>'}</section>`;
+}
+function dialogoCriarConta() {
+  $dlg.innerHTML = `
+    <form id="fcc">
+      <h2>Criar conta</h2>
+      <label>Nome<input name="nome" required placeholder="ex.: João Silva" /></label>
+      <label>Nome de utilizador<input name="utilizador" required autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,29}" placeholder="ex.: joao" /></label>
+      <label>Palavra-passe<input name="pass" required minlength="6" autocomplete="new-password" /></label>
+      <label>Papel<select name="papel"><option value="trabalhador">Trabalhador</option><option value="responsavel">Responsável</option></select></label>
+      <p class="ajuda">Sem espaços nem acentos no nome de utilizador. Entregue o utilizador e a palavra-passe à pessoa; ela pode mudar a palavra-passe em Definições.</p>
+      <p class="erro" id="erroDlg"></p>
+      <div class="botoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn primario">Criar</button></div>
+    </form>`;
+  $dlg.showModal();
+  const form = document.getElementById('fcc');
+  form.nome.oninput = () => {
+    if (form.utilizador.dataset.mexido) return;
+    form.utilizador.value = form.nome.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().split(/\s+/)[0] ?? '';
+  };
+  form.utilizador.oninput = () => { form.utilizador.dataset.mexido = '1'; };
+  document.getElementById('cancelar').onclick = () => $dlg.close();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const erroEl = document.getElementById('erroDlg');
+    try {
+      erroEl.classList.add('ok'); erroEl.textContent = 'A criar…';
+      await api.criarUtilizador({ nome: f.nome.trim(), utilizador: f.utilizador.trim().toLowerCase(), palavra_passe: f.pass, papel: f.papel });
+      $dlg.close();
+      await acao(async () => {});
+      alert(`Conta criada.\nUtilizador: ${f.utilizador.trim().toLowerCase()}\nPalavra-passe: a que definiu.`);
+    } catch (e) { erroEl.classList.remove('ok'); erroEl.textContent = e.message; }
+  };
 }
 function ligarAdmin() {
   const mudarMes = (n) => { const r = estado.refMes; estado.refMes = new Date(r.getFullYear(), r.getMonth() + n, 1); acao(async () => {}); };
   document.getElementById('admAnt').onclick = () => mudarMes(-1);
   document.getElementById('admSeg').onclick = () => mudarMes(1);
+  document.getElementById('admCriar').onclick = dialogoCriarConta;
+  $app.querySelectorAll('[data-pedido]').forEach((el) => {
+    const t = estado.equipa.find((x) => x.id === el.dataset.pedido);
+    el.querySelector('[data-aceitar]').onclick = () => acao(() => api.atualizarTrabalhador(t.id, { ativo: true, pendente: false }));
+    el.querySelector('[data-recusar]').onclick = () => {
+      if (confirm(`Recusar o acesso de ${t.nome}? A conta fica desativada (pode ativá-la mais tarde na lista).`)) {
+        acao(() => api.atualizarTrabalhador(t.id, { ativo: false, pendente: false }));
+      }
+    };
+  });
   $app.querySelectorAll('[data-trab]').forEach((el) => {
     const t = estado.equipa.find((x) => x.id === el.dataset.trab);
     el.querySelectorAll('[data-campo]').forEach((inp) => {
@@ -687,6 +804,15 @@ function ligarAdmin() {
         });
       }
     };
+    const repor = el.querySelector('[data-repor]');
+    if (repor) {
+      repor.onclick = async () => {
+        const pass = prompt(`Nova palavra-passe para ${t.nome} (mínimo 6 caracteres):`);
+        if (!pass) return;
+        if (pass.length < 6) { alert('A palavra-passe tem de ter pelo menos 6 caracteres.'); return; }
+        try { await api.reporPalavraPasse(t.id, pass); alert(`Palavra-passe de ${t.nome} alterada.`); } catch (e) { alert(e.message); }
+      };
+    }
     el.querySelector('[data-pdf]').onclick = () => dialogoPdf('descarregar', { id: t.id, nome: t.nome });
     el.querySelector('[data-whats]').onclick = () => dialogoPdf('partilhar', { id: t.id, nome: t.nome });
   });

@@ -20,6 +20,20 @@ function erro(e) {
   throw new Error(msg);
 }
 
+// Contas criadas pelo administrador entram com nome de utilizador; por trás usam um email interno.
+export const DOMINIO_INTERNO = 'utilizador.obrafacil.pt';
+const emailDeLogin = (login) => (login.includes('@') ? login.trim() : `${login.trim().toLowerCase()}@${DOMINIO_INTERNO}`);
+async function chamar(sb, corpo) {
+  const { data, error } = await sb.functions.invoke('utilizadores', { body: corpo });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context.json()).erro ?? msg; } catch { /* sem corpo */ }
+    if (/Failed to send|not found|404/i.test(msg)) msg = 'A função de servidor "utilizadores" ainda não está publicada no Supabase.';
+    throw new Error(msg);
+  }
+  return data;
+}
+
 function supabaseApi() {
   const sb = createClient(URL, KEY, { auth: { persistSession: true } });
   return {
@@ -27,16 +41,21 @@ function supabaseApi() {
       const { data } = await sb.auth.getSession();
       return data.session?.user ?? null;
     },
-    async entrar(email, pass) {
-      const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
+    async entrar(login, pass) {
+      const { data, error } = await sb.auth.signInWithPassword({ email: emailDeLogin(login), password: pass });
+      if (error?.message === 'Invalid login credentials') throw new Error('Utilizador/email ou palavra-passe errados.');
       erro(error); return data.user;
     },
     async criarConta(nome, email, pass) {
       const { data, error } = await sb.auth.signUp({ email, password: pass, options: { data: { nome } } });
       erro(error);
-      if (!data.session) throw new Error('Conta criada. Confirme o email e depois entre.');
+      if (!data.session) throw new Error('Pedido enviado. Confirme o email e aguarde que o administrador aceite a sua conta.');
       return data.user;
     },
+    // Funções do administrador (função de servidor "utilizadores")
+    async criarUtilizador(dados) { return chamar(sb, { acao: 'criar', ...dados }); },
+    async reporPalavraPasse(id, palavra_passe) { return chamar(sb, { acao: 'repor', id, palavra_passe }); },
+    async mudarPalavraPasse(pass) { const { error } = await sb.auth.updateUser({ password: pass }); erro(error); },
     async sair() { await sb.auth.signOut(); },
     async eu(userId) {
       const { data, error } = await sb.from('trabalhadores').select('*').eq('id', userId).single();
@@ -206,17 +225,29 @@ function demoApi() {
   }
   return {
     async sessao() { return ler('sessao', null); },
-    async entrar(email) {
-      const u = ler('contas', []).find((c) => c.email === email);
-      if (!u) throw new Error('Não existe conta com este email (modo demonstração).');
+    async entrar(login) {
+      const l = login.trim().toLowerCase();
+      const u = ler('contas', []).find((c) => c.email?.toLowerCase() === l || c.utilizador === l);
+      if (!u) throw new Error('Não existe conta com este utilizador/email (modo demonstração).');
       gravar('sessao', u); return u;
     },
     async criarConta(nome, email) {
       const contas = ler('contas', []);
       if (contas.some((c) => c.email === email)) throw new Error('Já existe uma conta com este email.');
-      const u = { id: id(), email, nome, papel: contas.length ? 'trabalhador' : 'responsavel', ativo: true, admin: !contas.length };
+      // A primeira conta é o administrador; as seguintes esperam aprovação.
+      const primeira = !contas.length;
+      const u = { id: id(), email, nome, papel: primeira ? 'responsavel' : 'trabalhador', ativo: primeira, pendente: !primeira, admin: primeira };
       gravar('contas', [...contas, u]); gravar('sessao', u); return u;
     },
+    async criarUtilizador({ nome, utilizador, papel }) {
+      const contas = ler('contas', []);
+      const u = utilizador.trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(u)) throw new Error('Nome de utilizador inválido: 3 a 30 letras minúsculas, números, ponto, hífen ou _ (sem espaços nem acentos).');
+      if (contas.some((c) => c.utilizador === u)) throw new Error('Já existe esse nome de utilizador.');
+      gravar('contas', [...contas, { id: id(), utilizador: u, email: null, nome: nome || u, papel: papel || 'trabalhador', ativo: true, pendente: false, admin: false }]);
+    },
+    async reporPalavraPasse() {},
+    async mudarPalavraPasse() {},
     async sair() { localStorage.removeItem('ponto.sessao'); },
     async eu(userId) { return ler('contas', []).find((c) => c.id === userId); },
     async obras() { return ler('obras', []).sort((a, b) => a.nome.localeCompare(b.nome)); },
