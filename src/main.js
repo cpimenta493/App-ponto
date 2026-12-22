@@ -1599,42 +1599,46 @@ function htmlMaterial(o) {
       <p class="ajuda">Material partilhado: todos veem e podem editar. Cada movimento guarda quem o registou.</p>
     </details>`;
 }
-// ---------- Baixa material: todas as saídas, com caixa para confirmar a baixa (não mexe no stock) ----------
+// ---------- Baixa material: soma, por material, as saídas ainda sem baixa. A caixa confirma-as todas (não mexe no stock) ----------
 function htmlBaixa(o) {
   if (!estado.mat) return '';
   const { materiais, movimentos } = estado.mat;
   const saidas = movimentos.filter((m) => m.tipo === 'saida');
-  const porConfirmar = saidas.filter((m) => !m.baixa_confirmada).length;
-  const linhas = saidas.map((m) => {
-    const mat = materiais.find((x) => x.id === m.material_id);
-    const ok = !!m.baixa_confirmada;
+  const linhas = materiais.map((mat) => {
+    const doMat = saidas.filter((m) => m.material_id === mat.id);
+    const pend = doMat.filter((m) => !m.baixa_confirmada);
+    if (!pend.length) return '';
+    const total = pend.reduce((s, m) => s + Number(m.quantidade), 0);
+    const feita = doMat.filter((m) => m.baixa_confirmada).reduce((s, m) => s + Number(m.quantidade), 0);
+    const desde = pend.reduce((d, m) => (m.data < d ? m.data : d), pend[0].data);
     return `
-      <tr class="${ok ? 'feita' : ''}">
-        <td>${dataLonga(m.data).replace(/ \d{4}$/, '')}</td>
-        <td>${esc(mat?.nome ?? '?')}${m.nota ? `<small>${esc(m.nota)}</small>` : ''}<small>${esc(nomeTrab(m.criado_por))}${ok && m.baixa_por ? ` · baixa: ${esc(nomeTrab(m.baixa_por))}` : ''}</small></td>
-        <td class="qtd">${fmtQtd(m.quantidade)} ${esc(mat?.unidade ?? '')}</td>
-        <td class="caixa"><input type="checkbox" data-baixa="${m.id}" ${ok ? 'checked' : ''} aria-label="Confirmar baixa de ${esc(mat?.nome ?? '')}" /></td>
+      <tr>
+        <td>${esc(mat.nome)}<small>${pend.length} saída${pend.length > 1 ? 's' : ''} desde ${dataLonga(desde).replace(/ \d{4}$/, '')}${feita ? ` · já com baixa: ${fmtQtd(feita)} ${esc(mat.unidade)}` : ''}</small></td>
+        <td class="qtd"><strong>${fmtQtd(total)} ${esc(mat.unidade)}</strong></td>
+        <td class="caixa"><input type="checkbox" data-baixa="${mat.id}" aria-label="Confirmar baixa de ${fmtQtd(total)} ${esc(mat.unidade)} de ${esc(mat.nome)}" /></td>
       </tr>`;
   }).join('');
+  const nPend = materiais.filter((mat) => saidas.some((m) => m.material_id === mat.id && !m.baixa_confirmada)).length;
   return `
     <details class="cartao expansivel" data-sec="baixa" ${secAberta('baixa')}>
-      <summary><h2>Baixa material</h2><span class="resumo-exp">${porConfirmar ? `<span class="tag aviso">${porConfirmar} por confirmar</span>` : saidas.length || ''}</span></summary>
-      ${saidas.length ? `<table class="tabela-baixa">
-        <thead><tr><th>Data</th><th>Material</th><th class="qtd">Qtd.</th><th class="caixa">Baixa</th></tr></thead>
-        <tbody>${linhas}</tbody></table>` : '<p class="vazio">Ainda não há saídas de material. Cada saída registada em Material aparece aqui.</p>'}
-      <p class="ajuda">Cada saída registada em Material entra nesta tabela. Marque a caixa para confirmar a baixa (o stock já foi descontado na saída).</p>
+      <summary><h2>Baixa material</h2><span class="resumo-exp">${nPend ? `<span class="tag aviso">${nPend} por dar baixa</span>` : ''}</span></summary>
+      ${linhas ? `<table class="tabela-baixa">
+        <thead><tr><th>Material</th><th class="qtd">Por dar baixa</th><th class="caixa">Baixa</th></tr></thead>
+        <tbody>${linhas}</tbody></table>` : `<p class="vazio">${saidas.length ? 'Não há material por dar baixa.' : 'Ainda não há saídas de material.'}</p>`}
+      <p class="ajuda">As saídas registadas em Material vão-se somando aqui por material. Marque a caixa quando der baixa dessa quantidade: a linha sai da tabela e volta a somar a partir da próxima saída.</p>
     </details>`;
 }
 function ligarBaixa() {
   $app.querySelectorAll('[data-baixa]').forEach((c) => {
     c.onchange = async () => {
-      const mv = estado.mat.movimentos.find((m) => m.id === c.dataset.baixa);
+      if (!c.checked) return;
+      const ids = estado.mat.movimentos.filter((m) => m.tipo === 'saida' && m.material_id === c.dataset.baixa && !m.baixa_confirmada).map((m) => m.id);
       c.disabled = true;
       try {
-        await api.confirmarBaixa(mv.id, c.checked);
+        await api.confirmarBaixa(ids, true);
         estado.secAbertas = { ...estado.secAbertas, baixa: true };
         acao(async () => {});
-      } catch (e) { c.checked = !c.checked; c.disabled = false; alert(e.message); }
+      } catch (e) { c.checked = false; c.disabled = false; alert(e.message); }
     };
   });
 }

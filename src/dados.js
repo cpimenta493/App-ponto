@@ -90,7 +90,7 @@ function supabaseApi() {
     async novoMovimento(m) { const { error } = await sb.from('movimentos_material').insert(m); erro(error); },
     async editarMovimento(id, campos) { const { error } = await sb.from('movimentos_material').update(campos).eq('id', id); erro(error); },
     async apagarMovimento(id) { const { error } = await sb.from('movimentos_material').delete().eq('id', id); erro(error); },
-    async confirmarBaixa(id, sim) { const { error } = await sb.from('movimentos_material').update({ baixa_confirmada: sim }).eq('id', id); erro(error); },
+    async confirmarBaixa(ids, sim = true) { const { error } = await sb.from('movimentos_material').update({ baixa_confirmada: sim }).in('id', [].concat(ids)); erro(error); },
     // ---- Resumo de todas as obras (painel inicial). Cada parte falha sozinha se a tabela ainda não existir. ----
     async resumoObras() {
       const q = async (t, cols) => { const { data, error } = await sb.from(t).select(cols); return error ? [] : data; };
@@ -311,9 +311,9 @@ function demoApi() {
       gravar('movimentos', ler('movimentos', []).map((m) => (m.id === mid ? { ...m, ...campos, alterado_por: quem, alterado_em: new Date().toISOString() } : m)));
     },
     async apagarMovimento(mid) { gravar('movimentos', ler('movimentos', []).filter((m) => m.id !== mid)); },
-    async confirmarBaixa(mid, sim) {
-      const quem = ler('sessao', {}).id;
-      gravar('movimentos', ler('movimentos', []).map((m) => (m.id === mid ? { ...m, baixa_confirmada: sim, baixa_por: sim ? quem : null, baixa_em: sim ? new Date().toISOString() : null } : m)));
+    async confirmarBaixa(ids, sim = true) {
+      const quem = ler('sessao', {}).id; const sel = new Set([].concat(ids));
+      gravar('movimentos', ler('movimentos', []).map((m) => (sel.has(m.id) ? { ...m, baixa_confirmada: sim, baixa_por: sim ? quem : null, baixa_em: sim ? new Date().toISOString() : null } : m)));
     },
     async diario(obraId) {
       return ler('diario', []).filter((t) => t.obra_id === obraId)
