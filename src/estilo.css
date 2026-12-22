@@ -423,12 +423,19 @@ dialog.visor > .erro:empty { display: none; }
 .diario-dia { display: grid; gap: 6px; }
 .diario-data { margin: 6px 0 0; font-size: .8rem; font-weight: 700; color: var(--suave); }
 .diario-data::first-letter { text-transform: uppercase; }
-.topico { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; width: 100%; text-align: left; background: var(--sup2);
-  border: 0; border-radius: var(--raio-p); padding: 10px 12px; font: inherit; color: var(--texto); cursor: pointer; }
-.topico .tag { grid-row: span 2; align-self: start; }
-.topico-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.topico { background: var(--sup2); border-radius: var(--raio-p); color: var(--texto); }
+.topico > summary { color: var(--texto); display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; min-height: 44px; }
+.topico > summary::-webkit-details-marker { display: none; }
+.topico > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin-left: auto; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave);
+  transform: rotate(-45deg); transition: transform .15s; }
+.topico[open] > summary::after { transform: rotate(45deg); }
+.topico .tag { flex: none; }
+.topico-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topico-ok { flex: none; color: var(--verde); font-weight: 700; }
+.topico-corpo { display: grid; gap: 6px; padding: 0 12px 12px; justify-items: start; }
+.topico-texto { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .topico small { color: var(--fraco); font-size: .75rem; }
-.topico.resolvido { opacity: .6; }
+.topico.resolvido > summary { opacity: .6; }
 .topico.resolvido .topico-txt { text-decoration: line-through; }
 .prio-escolha input:checked + span.p-alta { background: var(--vermelho); border-color: var(--vermelho); }
 .prio-escolha input:checked + span.p-media { background: var(--laranja); border-color: var(--laranja); }
@@ -445,3 +452,14 @@ dialog.visor > .erro:empty { display: none; }
 .tabela-sons strong { font-size: .78rem; color: var(--suave); text-align: center; }
 .tabela-sons label.check { justify-content: center; }
 .ts-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Baixa material */
+.tabela-baixa { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.tabela-baixa th { text-align: left; font-size: .75rem; font-weight: 600; color: var(--suave); padding: 6px 4px; border-bottom: 1px solid var(--linha); }
+.tabela-baixa td { padding: 8px 4px; border-top: 1px solid var(--linha); vertical-align: middle; }
+.tabela-baixa td.qtd { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+.tabela-baixa th.qtd { text-align: right; }
+.tabela-baixa td small { display: block; color: var(--suave); font-size: .75rem; }
+.tabela-baixa .caixa { width: 44px; text-align: center; }
+.tabela-baixa .caixa input { width: 22px; height: 22px; accent-color: var(--verde); cursor: pointer; }
+.tabela-baixa tr.feita td:not(.caixa) { color: var(--suave); }

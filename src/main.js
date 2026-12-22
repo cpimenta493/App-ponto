@@ -1430,11 +1430,18 @@ function htmlDiario(o) {
     <div class="diario-dia">
       <p class="diario-data">${dataLonga(new Date(`${d}T12:00`))}</p>
       ${ts.sort((a, b) => a.resolvido - b.resolvido || ordem[a.prioridade] - ordem[b.prioridade]).map((t) => `
-        <button class="topico ${t.resolvido ? 'resolvido' : ''}" data-topico="${t.id}">
-          <span class="tag prio ${PRIORIDADES[t.prioridade].cls}">${PRIORIDADES[t.prioridade].rot}</span>
-          <span class="topico-txt">${esc(t.texto)}</span>
-          <small>${t.porEnviar ? '⏳ Por enviar · ' : ''}${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}${(() => { const n = (estado.mat.fotosDiario ?? []).filter((f) => f.topico_id === t.id).length; return n ? ` · 📷 ${n}` : ''; })()}</small>
-        </button>`).join('')}
+        <details class="topico ${t.resolvido ? 'resolvido' : ''}">
+          <summary>
+            <span class="tag prio ${PRIORIDADES[t.prioridade].cls}">${PRIORIDADES[t.prioridade].rot}</span>
+            <span class="topico-txt">${esc(t.texto.split('\n')[0])}</span>
+            ${t.resolvido ? '<span class="topico-ok" aria-label="Resolvido">✓</span>' : ''}
+          </summary>
+          <div class="topico-corpo">
+            <p class="topico-texto">${esc(t.texto)}</p>
+            <small>${t.porEnviar ? '⏳ Por enviar · ' : ''}${t.resolvido ? '✓ Resolvido · ' : ''}${esc(nomeTrab(t.criado_por))}${(() => { const n = (estado.mat.fotosDiario ?? []).filter((f) => f.topico_id === t.id).length; return n ? ` · 📷 ${n}` : ''; })()}</small>
+            <button class="btn pequeno" data-topico="${t.id}">Abrir / editar</button>
+          </div>
+        </details>`).join('')}
     </div>`).join('');
   const nAlta = lista.filter((t) => t.prioridade === 'alta' && !t.resolvido).length;
   const filtros = [['todas', 'Todos'], ['abertos', 'Por resolver'], ['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']];
@@ -1591,6 +1598,45 @@ function htmlMaterial(o) {
       ${ultimos ? `<h3 class="sub">Últimos movimentos</h3>${ultimos}` : ''}
       <p class="ajuda">Material partilhado: todos veem e podem editar. Cada movimento guarda quem o registou.</p>
     </details>`;
+}
+// ---------- Baixa material: todas as saídas, com caixa para confirmar a baixa (não mexe no stock) ----------
+function htmlBaixa(o) {
+  if (!estado.mat) return '';
+  const { materiais, movimentos } = estado.mat;
+  const saidas = movimentos.filter((m) => m.tipo === 'saida');
+  const porConfirmar = saidas.filter((m) => !m.baixa_confirmada).length;
+  const linhas = saidas.map((m) => {
+    const mat = materiais.find((x) => x.id === m.material_id);
+    const ok = !!m.baixa_confirmada;
+    return `
+      <tr class="${ok ? 'feita' : ''}">
+        <td>${dataLonga(m.data).replace(/ \d{4}$/, '')}</td>
+        <td>${esc(mat?.nome ?? '?')}${m.nota ? `<small>${esc(m.nota)}</small>` : ''}<small>${esc(nomeTrab(m.criado_por))}${ok && m.baixa_por ? ` · baixa: ${esc(nomeTrab(m.baixa_por))}` : ''}</small></td>
+        <td class="qtd">${fmtQtd(m.quantidade)} ${esc(mat?.unidade ?? '')}</td>
+        <td class="caixa"><input type="checkbox" data-baixa="${m.id}" ${ok ? 'checked' : ''} aria-label="Confirmar baixa de ${esc(mat?.nome ?? '')}" /></td>
+      </tr>`;
+  }).join('');
+  return `
+    <details class="cartao expansivel" data-sec="baixa" ${secAberta('baixa')}>
+      <summary><h2>Baixa material</h2><span class="resumo-exp">${porConfirmar ? `<span class="tag aviso">${porConfirmar} por confirmar</span>` : saidas.length || ''}</span></summary>
+      ${saidas.length ? `<table class="tabela-baixa">
+        <thead><tr><th>Data</th><th>Material</th><th class="qtd">Qtd.</th><th class="caixa">Baixa</th></tr></thead>
+        <tbody>${linhas}</tbody></table>` : '<p class="vazio">Ainda não há saídas de material. Cada saída registada em Material aparece aqui.</p>'}
+      <p class="ajuda">Cada saída registada em Material entra nesta tabela. Marque a caixa para confirmar a baixa (o stock já foi descontado na saída).</p>
+    </details>`;
+}
+function ligarBaixa() {
+  $app.querySelectorAll('[data-baixa]').forEach((c) => {
+    c.onchange = async () => {
+      const mv = estado.mat.movimentos.find((m) => m.id === c.dataset.baixa);
+      c.disabled = true;
+      try {
+        await api.confirmarBaixa(mv.id, c.checked);
+        estado.secAbertas = { ...estado.secAbertas, baixa: true };
+        acao(async () => {});
+      } catch (e) { c.checked = !c.checked; c.disabled = false; alert(e.message); }
+    };
+  });
 }
 function ligarMaterial(o) {
   const novo = document.getElementById('matNovo');
@@ -1788,6 +1834,7 @@ function htmlPainelObraTrabalhador(o) {
     ${htmlFicheiros(o)}
     ${htmlDiario(o)}
     ${htmlMaterial(o)}
+    ${htmlBaixa(o)}
     ${htmlFases(o)}`;
 }
 
@@ -1839,6 +1886,7 @@ function htmlPainelObra() {
     ${htmlFicheiros(o)}
     ${htmlDiario(o)}
     ${htmlMaterial(o)}
+    ${htmlBaixa(o)}
     ${htmlFases(o)}`;
 }
 function ligarPainelObra() {
@@ -1848,6 +1896,7 @@ function ligarPainelObra() {
   ligarFicheiros(o);
   ligarDiario(o);
   ligarMaterial(o);
+  ligarBaixa();
   // Secções expansíveis: fechadas por defeito, mas mantêm-se abertas enquanto se trabalha nesta obra
   $app.querySelectorAll('details[data-sec]').forEach((d) => { d.ontoggle = () => { (estado.secAbertas ??= {})[d.dataset.sec] = d.open; }; });
   ligarFases(o);
