@@ -2,7 +2,7 @@ import './estilo.css';
 import { lerTema, gravarTema } from './tema.js';
 import { descarregar, partilhar } from './exportar.js';
 import { NATIVO, lerDefinicoes, aplicar, reagendar } from './lembretes.js';
-import { BUILD, novaVersao } from './versao.js';
+import { BUILD, novaVersao, versaoArrancou, autoAtualizar, gravarAutoAtualizar, eApp } from './versao.js';
 import { tocar } from './sons.js';
 import { comprimir } from './imagem.js';
 import { api as apiRede, MODO_DEMO } from './dados.js';
@@ -53,9 +53,16 @@ document.addEventListener('click', (ev) => {
 }, true);
 
 function verificarVersao() {
-  novaVersao().then((v) => { if (v) { estado.versaoNova = v; if (estado.user) desenhar(); } }).catch(() => {});
+  novaVersao().then((v) => {
+    const antes = estado.versaoNova;
+    estado.versaoNova = v;
+    if (estado.user && (v?.tipo !== antes?.tipo || v?.build !== antes?.build)) desenhar();
+  }).catch(() => {});
 }
+// Ao voltar à app (vinda de segundo plano) volta a procurar versão nova
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') verificarVersao(); });
 async function iniciar() {
+  versaoArrancou();
   verificarVersao();
   estado.user = await api.sessao();
   if (!estado.user) return ecraEntrar();
@@ -208,8 +215,12 @@ function desenhar() {
     })()}
     ${estado.versaoNova && !estado.versaoAdiada ? `
       <div class="aviso-versao" role="status">
-        <span>🆕 Há uma nova versão da app (build ${estado.versaoNova.build}).</span>
-        <div class="botoes-esq"><button class="btn pequeno" id="versaoDepois">Depois</button><button class="btn pequeno primario" id="versaoAtualizar">Atualizar</button></div>
+        <span>${{
+          pronta: `✅ Nova versão descarregada (build ${estado.versaoNova.build}). Fica ativa da próxima vez que abrir a app.`,
+          web: `🆕 Há uma nova versão da app (build ${estado.versaoNova.build}).`,
+          apk: `🆕 Há uma nova versão da app (build ${estado.versaoNova.build}). Esta precisa de instalar o APK novo.`,
+        }[estado.versaoNova.tipo]}</span>
+        <div class="botoes-esq"><button class="btn pequeno" id="versaoDepois">Depois</button><button class="btn pequeno primario" id="versaoAtualizar">${estado.versaoNova.tipo === 'pronta' ? 'Atualizar já' : 'Atualizar'}</button></div>
       </div>` : ''}
     <main>${{ inicio: htmlInicio, calendario: htmlCalendario, obras: htmlObras, definicoes: htmlDefinicoes, admin: htmlAdmin }[estado.separador]()}</main>`;
   document.getElementById('sair').onclick = () => acao(async () => { await api.sair(); Object.assign(estado, { user: null, eu: null, separador: 'inicio', obraSel: null, mat: null, fichAberto: false, secAbertas: {}, selecao: null, equipa: null, registosEquipa: null, regsObras: null }); });
@@ -218,8 +229,14 @@ function desenhar() {
   if (sinc) sinc.onclick = () => sincronizar();
   const vAt = document.getElementById('versaoAtualizar');
   if (vAt) {
-    // Abre o APK novo no browser do telemóvel: descarrega e instala por cima (os dados mantêm-se)
-    vAt.onclick = () => window.open(estado.versaoNova.url, '_system');
+    vAt.onclick = async () => {
+      const v = estado.versaoNova;
+      // APK: abre no browser do telemóvel, descarrega e instala por cima (os dados mantêm-se)
+      if (v.tipo === 'apk') { window.open(v.url, '_system'); return; }
+      // Atualização sem reinstalar: ativa já (a app recarrega)
+      vAt.disabled = true; vAt.textContent = 'A atualizar…';
+      try { await v.aplicar(); } catch (e) { vAt.disabled = false; vAt.textContent = 'Atualizar'; alert(`Não foi possível atualizar: ${e.message}`); }
+    };
     document.getElementById('versaoDepois').onclick = () => { estado.versaoAdiada = true; desenhar(); };
   }
   ({ inicio: ligarInicio, calendario: ligarCalendario, obras: ligarObras, definicoes: ligarDefinicoes, admin: ligarAdmin })[estado.separador]();
@@ -707,6 +724,11 @@ function htmlDefinicoes() {
       </div>
       <p class="ajuda">Automático segue o modo claro/escuro do telemóvel. Fica guardado neste dispositivo.</p>
     </section>
+    ${eApp() ? `<section class="cartao">
+      <h2>Atualizações</h2>
+      <label class="check interruptor"><input type="checkbox" id="autoAtualizar" ${autoAtualizar() ? 'checked' : ''} /> Atualizar a app automaticamente</label>
+      <p class="ajuda">Ligado: as versões novas são descarregadas sozinhas e ficam ativas da próxima vez que abrir a app. Desligado: aparece só um aviso e atualiza quando quiser. Quando uma versão precisa do APK novo, aparece sempre o aviso. Fica guardado neste telemóvel.</p>
+    </section>` : ''}
     ${BUILD ? `<p class="ajuda versao-app">ObraFácil · versão build ${BUILD}</p>` : ''}
     <section class="cartao">
       <h2>A minha conta</h2>
@@ -746,6 +768,8 @@ function htmlDefinicoes() {
 }
 function ligarDefinicoes() {
   $app.querySelectorAll('input[name=tema]').forEach((r) => { r.onchange = () => gravarTema(r.value); });
+  const auto = document.getElementById('autoAtualizar');
+  if (auto) auto.onchange = () => { gravarAutoAtualizar(auto.checked); estado.versaoAdiada = false; verificarVersao(); };
   const msgEm = document.getElementById('contaEmailMsg');
   document.getElementById('contaEmailGravar').onclick = async () => {
     const v = document.getElementById('contaEmail').value.trim();

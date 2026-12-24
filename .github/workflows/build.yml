@@ -20,6 +20,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm test
+      - run: echo "VITE_NATIVO=$(node scripts/nativo.mjs)" >> "$GITHUB_ENV"   # impressão digital da parte Android
       - run: npm run build
         env:
           VITE_BUILD: ${{ github.run_number }}   # número da versão (para o aviso de nova versão)
@@ -48,8 +49,11 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: gradle, cache-dependency-path: "android/**/*.gradle*" }
       - run: npm ci
+      - run: echo "NATIVO=$(node scripts/nativo.mjs)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v5
         with: { name: dist, path: dist }
+      # Conteúdo web para a atualização automática da app (sem reinstalar o APK)
+      - run: cd dist && zip -qr ../web.zip .
       - run: npx cap sync android
       - name: Chave de assinatura fixa (se configurada)
         env:
@@ -73,4 +77,7 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: ObraFácil (build ${{ github.run_number }})
-          files: obrafacil.apk
+          body: "nativo: ${{ env.NATIVO }}"
+          files: |
+            obrafacil.apk
+            web.zip
